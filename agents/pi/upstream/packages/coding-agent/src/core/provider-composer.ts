@@ -448,8 +448,7 @@ function composeApiKeyAuth(
 				return resolved ? { type: "api_key", source: resolved.source } : undefined;
 			}
 			if (rawKey !== undefined) {
-				if (isCommandConfigValue(rawKey)) return process.env.PI_ADAPTOR_CONFIG_ONLY === "1"
-					? undefined : { type: "api_key", source: "configured API key" };
+				if (isCommandConfigValue(rawKey)) return { type: "api_key", source: "configured API key" };
 				const envNames = getConfigValueEnvVarNames(rawKey);
 				for (const name of envNames) {
 					if ((await input.ctx.env(name)) === undefined) return undefined;
@@ -621,6 +620,9 @@ export function composeModelProvider(
 		auth: { ...(apiKey ? { apiKey } : {}), ...(oauth ? { oauth } : {}) },
 		getModels: () => getAllModels().filter((model) => isModelType(model, "chat")),
 		getAllModels,
+		// Extension hooks read context.credential, so they need the default credential refresh.
+		refreshModelsAuth:
+			extension?.refreshModels || extension?.oauth?.modifyModels ? undefined : base?.refreshModelsAuth,
 		refreshModels:
 			base?.refreshModels || extension?.refreshModels || extension?.oauth?.modifyModels
 				? async (context) => {

@@ -1,4 +1,4 @@
-// Protocol fixture, executed by the real upstream RpcClient. No model or external service is used.
+// Native Pi RPC protocol fixture. No model or external service is used.
 import { createInterface } from 'node:readline';
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

@@ -1,5 +1,5 @@
 import { mkdirSync, statSync } from 'node:fs';
-import type { RpcClient } from '@earendil-works/pi-coding-agent';
+import { PiRpc, RpcProcessError } from './rpc.ts';
 import { displayEvent } from './events.ts';
 import { ConfigurationError, InputError, errorMessage } from '../model/errors.ts';
 import type { Input, Receipt, Session, SessionEvent } from '@starrychat/adaptor-contracts';
@@ -13,7 +13,7 @@ import { locateSessionFile, validateSessionFile, readPersistedInputs } from './h
 
 export class PiSession implements Session {
   private config: OpenConfig;
-  private rpc?: RpcClient;
+  private rpc?: PiRpc;
   private listeners = new Set<(event: SessionEvent) => void>();
   private timer?: NodeJS.Timeout;
   private checking?: Promise<PiSessionState>;
@@ -46,15 +46,13 @@ export class PiSession implements Session {
     this.locate();
     mkdirSync(this.config.settings.pi_config_dir, { recursive: true, mode: 0o700 });
     configureMcp(this.config.settings.pi_config_dir, this.config.cwd, this.config.mcpServers ?? []);
-    // Loading Pi is deferred: a missing/broken Pi build must not stop the inbox service.
-    const { RpcClient } = await import('@earendil-works/pi-coding-agent');
     if (this.closed) throw new Error('Pi 会话已关闭');
     const settings = this.config.settings;
     const args = ['--session-dir', this.config.sessionDir,
       ...(this.ref.session_file ? ['--session', this.ref.session_file] : ['--session-id', this.ref.session_id]),
       ...(settings.extensions ?? []).flatMap(path => ['--extension', path])];
-    this.rpc = new RpcClient({ cliPath: this.config.cliPath, cwd: this.config.cwd,
-      inheritEnv: false, env: isolatedEnvironment(settings.pi_config_dir), args });
+    this.rpc = new PiRpc({ cliPath: this.config.cliPath, cwd: this.config.cwd,
+      env: isolatedEnvironment(settings.pi_config_dir), args });
     this.rpc.onEvent(event => {
       if (this.closed) return;
       if (event.type === 'agent_start') this.unsettled = true;
@@ -80,7 +78,13 @@ export class PiSession implements Session {
       }, 10000);
       this.timer.unref();
       return state;
-    } catch (error) { await this.close(); throw error; }
+    } catch (error) {
+      await this.close();
+      if (error instanceof RpcProcessError && error.code === 78) {
+        throw new ConfigurationError('所选模型或私有认证不可用，请检查此 Agent 的 pi-config 配置');
+      }
+      throw error;
+    }
   }
 
   getState(): Promise<PiSessionState> {
@@ -102,7 +106,7 @@ export class PiSession implements Session {
   async sendInput(input: Input): Promise<Receipt> {
     if (this.closed || !this.rpc) throw new InputError('retryable', 'Pi 会话尚未就绪');
     try {
-      const disposition = await this.rpc.prompt(input.text, undefined, 'steer');
+      const disposition = await this.rpc.prompt(input.text);
       if (!['started', 'queued', 'handled'].includes(disposition)) throw new InputError('unknown', 'Pi 返回了未知输入回执');
       return { inputId: input.id, disposition };
     } catch (error) {

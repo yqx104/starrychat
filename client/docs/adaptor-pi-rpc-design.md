@@ -2,6 +2,8 @@
 
 日期：2026-11-14
 
+2026-11-23 更新：Pi 已同步为未修改的上游源码快照，后续不得在 `agents/pi/upstream/` 内维护本地改动。pi-adaptor 通过公开 SDK 组合私有配置、凭据、提示词和内置 MCP 扩展，再运行上游 `runRpcMode`；为控制子进程环境，采用适配层的 JSONL 传输代替固定继承环境的 `RpcClient`。原生 RPC 协议、Agent 执行和会话持久化继续由 Pi 负责。本文后续直接使用 `RpcClient` 的代码与描述保留为历史设计，当前实现见 [pi-adaptor README](../pi-adaptor/README.md) 和 [源码维护说明](../../agents/pi/README.md)。
+
 状态：本期 MVP 已按本文实现。以下“当前模块现状”和草案说明保留设计时的基线；最终运行方式与接口见 [adaptor README](../adaptor/README.md)。
 
 2026-11-16 更新：已采用通用 IM MCP 方案。adaptor 提供工具、身份认证及 IM 访问；pi-adaptor 负责 Pi 私有 MCP 配置与加载。原 skill + CLI 方案废弃，本文涉及 IM 发言未实现的表述属于早期基线；当前接口及验证见 [IM MCP 与 Pi 接入](../adaptor/README.md#im-mcp-与-pi-接入)。Codex／Claude Code 接入留待后续。
@@ -493,4 +495,4 @@ IM 发言统一使用 adaptor 提供的 `im_send_message` MCP 工具，凭据绑
 - [RpcClient 源码](../../agents/pi/upstream/packages/coding-agent/src/modes/rpc/rpc-client.ts)
 - [Pi RPC 命令处理](../../agents/pi/upstream/packages/coding-agent/src/modes/rpc/rpc-mode.ts)
 - [Pi 会话文件创建与持久化](../../agents/pi/upstream/packages/coding-agent/src/core/session-manager.ts)
-- [Pi 本地 fork 来源与构建说明](../../agents/pi/upstream/README.md)
+- [Pi 上游源码来源与构建说明](../../agents/pi/README.md)

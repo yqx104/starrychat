@@ -2,6 +2,18 @@
   "name": "@starrychat/pi-agent",
   "version": "0.0.0",
   "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "check:upstream": "node scripts/check-upstream.mjs",
+    "hydrate:model-data": "npm run hydrate-model-data --workspace=@earendil-works/pi-ai"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.19",
+    "esbuild": "0.28.2",
+    "typescript": "7.0.2",
+    "vitest": "4.1.12"
+  },
   "dependencies": {
     "@earendil-works/pi-ai": "file:./upstream/packages/ai",
     "@earendil-works/pi-agent-core": "file:./upstream/packages/agent",

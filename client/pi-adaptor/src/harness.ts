@@ -6,7 +6,7 @@ import { PiSession } from './session/session.ts';
 import { piDirectories, piSettings, readRuntimeConfig, runtimeSettings, saveRuntimeConfig } from './config/runtime.ts';
 import { parseNativeRef } from './session/history.ts';
 
-export const defaultPiCliPath = fileURLToPath(new URL('../../../agents/pi/upstream/packages/coding-agent/dist/bundle/rpc-entry.js', import.meta.url));
+export const defaultPiCliPath = fileURLToPath(new URL('../dist/session/rpc-entry.js', import.meta.url));
 
 function validateSession(config: OpenConfig) {
   const settings = piSettings(config.settings);

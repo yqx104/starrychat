@@ -1,17 +1,26 @@
 # 内置默认 Pi Agent
 
-项目默认 Agent 的独立模块，已在 [upstream/](upstream/README.md) 纳入 Pi 的三个核心包、五个必要内部依赖及构建配套。此副本作为本项目独立维护的本地精简 fork，不配置自动同步。
+项目默认 Agent 的源码与构建入口。[upstream/](upstream/README.md) 保存 Pi 的三个核心包、五个必要内部依赖及构建配套，所有纳入文件均为上游原始文件，不维护本地 fork 或补丁。
 
-现由 [adaptor](../../client/adaptor/README.md) 接收 Trigger 投递并落盘，通过 [pi-adaptor](../../client/pi-adaptor/README.md) 将输入默认以 steer 提交到 Agent 的 Pi 主会话。一个启用且配置完整的 Agent 对应一个独立 Pi RPC 进程；单聊和群聊共用其主会话。执行输出在 adaptor 展示，统一 IM CLI、IM 发言及主子 session 留待后续实现。外部 Agent 无需使用本模块，首版不引入 ACP。
+来源为 [earendil-works/pi](https://github.com/earendil-works/pi)，2026-11-23 同步至 `abd8d1f05b9a63cd7f86280b049493070478d0d2`（`v1.6.0-50-gabd8d1f05`，八个包版本均为 `1.6.0`）。[来源清单](UPSTREAM-MANIFEST.json) 记录提交、选取范围、排除项及 1,885 个文件的 SHA-256；上游许可证保留在 [upstream/LICENSE](upstream/LICENSE)。
 
-内部主要使用 pi-ai、pi-agent-core、pi-coding-agent 及其所需依赖。这些是默认 Pi Agent 内部的库，不是三个业务服务，也不成为其他外部 Agent 的依赖要求。
+`upstream/` 视为只读：功能开发、修复、测试和构建适配都在目录外完成，通过 Pi 的公开 SDK、RPC、配置或扩展机制集成。只有明确同步或升级 Pi 时，才整体替换为选定提交的原始文件并更新清单。不得在安装、构建或运行时给上游打补丁。构建和 adaptor 测试会先校验快照，修改、缺失或额外的受 Git 管理文件都会使校验失败。
 
-运行入口使用本地构建的 `upstream/packages/coding-agent/dist/bundle/rpc-entry.js`，通过现成 RpcClient 控制。运行 `npm run build:adaptor` 可按顺序构建 Pi、适配库、adaptor 后端与前端。Pi 会话历史由 Pi 自己管理，精确 ID／文件路径绑定保存在 adaptor SQLite。
+项目根注册 `schema`、`telemetry`、`tui`、`codemode`、`mcp`、`ai`、`agent`、`coding-agent` 八个上游包为 npm workspaces，安装后均链接到本地源码；上游 `package.json` 保持原样。`@starrychat/pi-agent` 负责目录外的构建编排和工具依赖。项目根显式声明与上游相同版本的 `@google/genai`、`openai`，避免 npm 嵌套 workspace 漏装这两个依赖。
 
-本 workspace 使用 `@starrychat/pi-agent` 名称，通过 `file:` 路径依赖本地 pi-ai、pi-agent-core、pi-coding-agent。项目根注册八个 Pi 包，包间也直接使用本地 `file:` 路径；保留的上游 `1.5.0` 字段不代表采用 npm 发布内容。安装时实际核对了八个包均链接到本目录的源码。
+在仓库根执行：
 
-2026-11-08 已安装必要依赖、生成公开模型目录数据并完成八包构建。本地 CLI 返回 `1.5.0`；隔离 SDK 会话创建成功，提交 `Hello` 后通过真实 Anthropic 认证检查返回 `No API key found for anthropic.`，随后会话恢复空闲并释放，未发出网络请求。模型成功调用未验证，也未运行完整测试套件。
+```sh
+npm install --ignore-scripts --no-audit --no-fund
+npm run check:pi-upstream
+# 首次构建且缺少模型目录数据时执行，需要访问公开模型目录
+npm run hydrate:model-data --workspace=@starrychat/pi-agent
+npm run build:adaptor
+npm run test:adaptor
+```
 
-可复用命令和隔离验证说明见 [本地运行说明](upstream/README.md)。源码清单、逐文件校验值及配置调整见 [导入清单](upstream/UPSTREAM-MANIFEST.json)；没有改动上游包的运行逻辑。
+构建使用上游 `pi-ai` 的离线构建命令，校验已有模型目录数据，不重新生成受 Git 跟踪的模型源码。模型目录缓存和 `dist/` 等生成物遵循上游 `.gitignore`。2026-11-14 准备的本机模型数据仍通过当前上游格式校验；当时 Radius 在线目录不可达，其目录数据取自 npm `@earendil-works/pi-ai@1.5.0` 发布产物，其他目录来自公开接口。该缓存不是执行源码，也不保证实时最新。
 
-2026-11-14 的 MVP 验证补充：真实 Pi RPC 已通过本地 OpenAI 兼容模拟服务完成模型流式响应、工具执行、插队和持久化恢复验证，并纳入 IM → Trigger → adaptor 的隔离集成测试。没有调用外部付费模型服务。构建时 Radius 的在线目录受网络策略限制，使用 npm `@earendil-works/pi-ai@1.5.0` 发布产物中的 Radius 目录快照与其他在线目录一起生成并校验本地数据；仅使用数据，执行源码仍为仓库内固定版本。
+运行入口为 `client/pi-adaptor/dist/session/rpc-entry.js`：由适配层通过公开 SDK 注入私有配置存储、凭据和提示词，再交给上游 `runRpcMode` 执行原生 RPC。适配层仅处理进程传输与项目配置，Agent 循环、工具、MCP 和历史由 Pi 实现。普通 Pi CLI 保持上游行为。
+
+[adaptor](../../client/adaptor/README.md) 接收 Trigger 投递，通过 [pi-adaptor](../../client/pi-adaptor/README.md) 默认以 steer 提交到各 Agent 独立的 Pi 主会话。单聊和群聊共用所属 Agent 的主会话，Pi 通过通用 IM MCP 工具查询和发送消息。升级保留私有配置目录、会话 ID 和历史格式。自动化测试使用本地模拟模型与 IM，覆盖配置隔离、工具调用、MCP、插队及持久化恢复，不调用外部付费模型服务。

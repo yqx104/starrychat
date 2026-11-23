@@ -23,7 +23,7 @@ starrychat/
 │   │   └── frontend/   React/Vite 客户端前端
 │   └── pi-adaptor/     Pi 原生 RPC 的会话适配库
 ├── agents/pi/           内置默认 Pi Agent
-│   └── upstream/        独立维护的 Pi 源码副本及构建配套
+│   └── upstream/        与指定提交一致的 Pi 上游源码快照
 ├── localdeploy/         本机启停脚本及各服务运行文件（Git 忽略）
 └── locallog/            按服务划分的本机日志（Git 忽略）
 ```
@@ -33,10 +33,10 @@ starrychat/
 | [IM 前端](server/frontend/im-web/README.md) | 创建单聊、群聊，选择成员，收发消息和 @ Agent。 |
 | [IM 后端](server/backend/im/README.md) | Go 服务，用 MySQL 保存参与者、会话和消息，提供统一消息接口与消息事件。 |
 | [Trigger](server/backend/trigger/README.md) | 独立 Go 模块，接收 channel 消息并向订阅的 Agent 投递；首版来源为 IM 单聊和群聊。 |
-| [默认 Pi Agent](agents/pi/README.md) | 本地维护的 Pi harness，通过原生 RPC 执行模型与工具并保存会话历史。 |
+| [默认 Pi Agent](agents/pi/README.md) | 未修改的 Pi 上游源码与构建入口，通过原生 RPC 执行模型与工具并保存会话历史。 |
 | [客户端 Adaptor](client/adaptor/README.md) | 接入 IM Agent，接收与持久化消息，管理主会话、派发与恢复，提供通用 IM MCP 工具。 |
 | [运行器公共接口](client/adaptor/contracts/README.md) | 配置管理、会话、回执、事件、恢复核对和 MCP 连接契约，不依赖具体 Agent。 |
-| [Pi 适配库](client/pi-adaptor/README.md) | 管理 Pi 配置和原生会话引用，封装 RpcClient、steer、事件与历史核对，负责 Pi 私有 MCP 接入。 |
+| [Pi 适配库](client/pi-adaptor/README.md) | 通过公开 SDK 管理 Pi 私有配置，封装原生 RPC、steer、事件与历史核对，负责 Pi 私有 MCP 接入。 |
 
 IM 只承担聊天职责。Trigger 承担触发和路由职责。Pi 的底层库留在默认 Agent 边界内，IM 和 Trigger 不依赖 Pi。
 
@@ -59,7 +59,7 @@ Agent 可以通过 MCP 的 `mentioned_agent_ids` 显式 @ 其他 Agent；引用�
 
 各业务模块保留独立边界；Pi 构建 workspace 和八个上游包只服务于 Pi harness。adaptor 管理账号和会话绑定，pi-adaptor 管理具体 Pi 实例，IM 和 Trigger 不依赖 Pi。
 
-Pi 的来源、提交、许可证和构建要求见 [来源说明](agents/pi/upstream/README.md)。这是本项目独立维护的本地精简 fork，不配置自动同步。`npm run build:adaptor` 构建完整客户端，`npm run test:adaptor` 验证 RPC 生命周期、派发、恢复及真实 Pi 配合本地模拟模型的工具执行。外部模型服务与个人凭据需在本机另行配置验证。已有 adaptor SQLite 的结构变更按 AGENTS.md 停服、备份后在本机直接执行，验证完成后删除备份，具体操作见 [adaptor 说明](client/adaptor/README.md)。IM 已完成账号、JWT 七天滚动续期与持久化 Trigger 同步，启动命令见 [IM 说明](server/backend/im/README.md)。
+Pi 的来源、提交、许可证和构建要求见 [来源说明](agents/pi/README.md)。`agents/pi/upstream/` 保持与记录的上游提交逐字节一致，后续集成改动只放在适配层；`npm run check:pi-upstream` 校验源码，构建和 adaptor 测试也会先执行此检查。`npm run build:adaptor` 构建完整客户端，`npm run test:adaptor` 验证 RPC 生命周期、派发、恢复及真实 Pi 配合本地模拟模型的工具执行。外部模型服务与个人凭据需在本机另行配置验证。已有 adaptor SQLite 的结构变更按 AGENTS.md 停服、备份后在本机直接执行，验证完成后删除备份，具体操作见 [adaptor 说明](client/adaptor/README.md)。IM 已完成账号、JWT 七天滚动续期与持久化 Trigger 同步，启动命令见 [IM 说明](server/backend/im/README.md)。
 
 在仓库根目录执行 `go build ./server/backend/im/...`、`go vet ./server/backend/im/...`、`go test -race ./server/backend/im/...` 验证 IM。MySQL 隔离验证入口见 [IM 说明](server/backend/im/README.md)。
 

@@ -48,13 +48,13 @@ test('Pi harness owns native identity, preserves existing references and refuses
   await first.close(); await restored.close();
 });
 
-test('native RpcClient starts, steers, maps safe events and restores the exact persisted session', async t => {
+test('Pi RPC transport starts, steers, maps safe events and restores the exact persisted session', async t => {
   const config = fixture(t);
   const events: SessionEvent[] = [];
   const session = create(config); session.onEvent(event => events.push(event));
   t.after(() => session.close());
   const empty = await session.open(); assert.equal(empty.nativeRef.session_file, null);
-  assert(commands(config)[0].envKeys.includes('PI_ADAPTOR_CONFIG_ONLY'));
+  assert(!commands(config)[0].envKeys.includes('PI_ADAPTOR_CONFIG_ONLY'));
   assert(!commands(config)[0].envKeys.includes('DEEPSEEK_API_KEY'));
   assert(!commands(config)[0].envKeys.includes('NODE_OPTIONS'));
   assert.equal((await session.sendInput({ id: 1, text: 'first' })).disposition, 'started');

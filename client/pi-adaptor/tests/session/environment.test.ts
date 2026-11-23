@@ -10,7 +10,7 @@ test('private environment is a minimal allowlist and each instance has its own c
   const b = isolatedEnvironment('/agent-b/pi-config');
   assert.equal(a.DEEPSEEK_API_KEY, undefined);
   assert.equal(a.NODE_OPTIONS, undefined);
-  assert.equal(a.PI_ADAPTOR_CONFIG_ONLY, '1');
+  assert.equal(a.PI_ADAPTOR_CONFIG_ONLY, undefined);
   assert.equal(a.PI_CODING_AGENT_DIR, '/agent-a/pi-config');
   assert.equal(b.PI_CODING_AGENT_DIR, '/agent-b/pi-config');
 });

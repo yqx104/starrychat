@@ -29,7 +29,7 @@ HTTP 层调用业务层，业务层使用存储层和外部客户端；客户端
 ```sh
 npm install --ignore-scripts --no-audit --no-fund
 # 首次构建且缺少模型目录数据时执行（需要访问公开模型目录）
-npm run hydrate:model-data --workspace=@starrychat/pi-upstream
+npm run hydrate:model-data --workspace=@starrychat/pi-agent
 npm run build:adaptor
 ```
 
@@ -46,7 +46,7 @@ npm run build:adaptor
 }
 ```
 
-SQLite 路径相对于配置文件。`agent_root` 必须显式配置为绝对路径，指向各 Agent 目录的共同父目录；旧的 `data_root` 配置不再接受。Pi 默认运行仓库内 `agents/pi/upstream/packages/coding-agent/dist/bundle/rpc-entry.js`；可用本机配置 `pi_cli_path` 指定其他构建路径。首次创建空库需要显式执行以下命令，已存在的数据库会被拒绝；服务启动只检查表结构，不自动建表或改表：
+SQLite 路径相对于配置文件。`agent_root` 必须显式配置为绝对路径，指向各 Agent 目录的共同父目录；旧的 `data_root` 配置不再接受。Pi 默认运行 `client/pi-adaptor/dist/session/rpc-entry.js`，通过公开 SDK 注入私有配置后执行上游原生 RPC；可用本机配置 `pi_cli_path` 指定其他兼容的适配入口。首次创建空库需要显式执行以下命令，已存在的数据库会被拒绝；服务启动只检查表结构，不自动建表或改表：
 
 ```sh
 node client/adaptor/src/cmd/init-db.ts "$PWD/localdeploy/adaptor/config.json"
@@ -84,13 +84,13 @@ ADAPTOR_API_TARGET=http://127.0.0.1:4183 npm run dev --workspace=@starrychat/ada
 
 保存和启停按 Agent 串行执行，先校验全部文件再以 `0600` 临时文件逐个原子替换，目录为 `0700`；保留其他 Provider 和设置，失败回滚已写文件。`.config-save-pending` 标记尚未完成的保存；异常中断或回滚失败时 Pi 保持待配置，人工核对恢复文件后移除标记再保存。损坏文件不会被静默覆盖。“保存并检查”检查本地配置及 Pi 启动，不发送试探模型请求；远端认证和模型是否可用以实际请求结果为准。
 
-Pi 子进程仅继承启动所需的环境变量白名单，通过 `PI_CODING_AGENT_DIR` 和 `PI_ADAPTOR_CONFIG_ONLY=1` 使用实例私有配置；不读取宿主机的模型密钥、云认证环境变量或用户目录中的云认证链。配置值不执行 `!command`，环境变量引用仅能使用私有凭据内显式保存的 `env`。工作目录 `.pi/settings.json`、会话中的旧模型和模型目录缓存都不能替代私有模型选择或认证。普通 Pi CLI 不启用此模式时维持原行为。
+Pi 子进程仅继承启动所需的环境变量白名单，通过 `PI_CODING_AGENT_DIR` 定位实例私有配置；pi-adaptor 使用公开 SDK 的存储、Provider 和资源加载接口实施隔离，不修改上游源码。不读取宿主机的模型密钥、云认证环境变量或用户目录中的云认证链。配置值不执行 `!command`，环境变量引用仅能使用私有凭据内显式保存的 `env`。工作目录 `.pi/settings.json`、会话中的旧模型和模型目录缓存都不能替代私有模型选择或认证。普通 Pi CLI 保持上游行为。
 
 缺少模型选择、所选模型不可用、认证缺失或配置 JSON 无法读取时显示“待配置”；检查过程中创建的 RPC 会被关闭，不保留可派发实例。Trigger 连接、收件落盘和 ACK 继续工作，输入保留为 `pending`，配置完成前不提交给 Pi。IM 登录与模型认证互相独立。
 
 每个配置完整且启用的 Agent 常驻一个 Pi 主会话及一个 RPC 进程。来自不同单聊、群聊的输入汇入该主会话，并保留消息、发送者、来源和引用信息。统一的“启用／停用 Agent”控制 Trigger 连接和 Pi 进程；“中止当前执行”只中止工作。网络重连和重新认证不会更换主会话；Pi 故障不影响收件，Trigger 断线不停止 Pi。浏览器关闭不影响后台运行。
 
-运行中的实例修改配置需要先停用 Agent，保存后在下次启用时生效。“待配置”状态可在 Agent 启用时直接编辑；在运行配置填写模型、接口和认证后点“保存并检查”，检查成功才启动并继续派发积压输入。会话绑定保持不变；修改模型或扩展配置会保留原有历史。异常实例关闭后保留错误状态，由用户停用／重新启用重试，不自动循环重启。每个实例每 10 秒探测一次，单次 RPC 超时为原客户端的 30 秒；关闭先给 abort 最多 3 秒，再使用原客户端的 SIGTERM／SIGKILL 清理流程。
+运行中的实例修改配置需要先停用 Agent，保存后在下次启用时生效。“待配置”状态可在 Agent 启用时直接编辑；在运行配置填写模型、接口和认证后点“保存并检查”，检查成功才启动并继续派发积压输入。会话绑定保持不变；修改模型或扩展配置会保留原有历史。异常实例关闭后保留错误状态，由用户停用／重新启用重试，不自动循环重启。每个实例每 10 秒探测一次，单次 RPC 超时 30 秒；关闭先给 abort 最多 3 秒，再以 SIGTERM 停止子进程，约 1 秒后可使用 SIGKILL 清理。
 
 目录布局如下；停用、重启和重新认证都会复用同一 Agent 的目录，文件不会被清空。工作目录决定 Pi 的初始执行位置，不提供文件访问隔离。
 
@@ -184,4 +184,4 @@ npm run test:adaptor
 TRIGGER_TEST_MYSQL=1 go test -race ./server/backend/trigger/...
 ```
 
-Node 测试使用真实临时 SQLite、原生 RpcClient 与协议子进程，验证并发、顺序、去重、启停、异常恢复、旧库结构拒绝启动且数据不变和 HTTP 接口；另通过真实 Pi RPC 和本地 OpenAI 兼容模拟模型执行文件工具，验证 steering、事件和重启历史。Go 集成测试使用仓库外的隔离 MySQL、真实 IM 服务、Trigger WS、Node adaptor 和真实 Pi RPC，从 IM 建会话、群聊 @、发消息到 Pi 输出验证完整链路，并保留原有鉴权、ACK、重连和恢复覆盖。模型服务仅为环回地址上的确定性测试服务，不验证外部模型服务或个人模型凭据。所有测试账号与消息仅存在于临时测试库。
+Node 测试使用真实临时 SQLite、原生 RPC 协议子进程与 Pi SDK，验证并发、顺序、去重、启停、异常恢复、旧库结构拒绝启动且数据不变和 HTTP 接口；另通过真实 Pi RPC 和本地 OpenAI 兼容模拟模型执行文件工具，验证 steering、事件和重启历史。Go 集成测试使用仓库外的隔离 MySQL、真实 IM 服务、Trigger WS、Node adaptor 和真实 Pi RPC，从 IM 建会话、群聊 @、发消息到 Pi 输出验证完整链路，并保留原有鉴权、ACK、重连和恢复覆盖。模型服务仅为环回地址上的确定性测试服务，不验证外部模型服务或个人模型凭据。所有测试账号与消息仅存在于临时测试库。
