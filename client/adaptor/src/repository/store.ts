@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
-import type { Disposition } from '@starrychat/adaptor-contracts';
+import type { Disposition, StoredConfiguration } from '@starrychat/adaptor-contracts';
 
 import type { Agent, Delivery, InputState, InboxRow, SessionRecord } from '../model/types.ts';
 
@@ -16,7 +16,7 @@ export class Store {
     try {
       this.db.prepare('SELECT agent_id,name,username,token,credential_expires_at,enabled,created_at,updated_at FROM agents LIMIT 0').all();
       this.db.prepare('SELECT id,agent_id,message_id,channel_id,message_json,state,received_at,receipt_disposition,last_error FROM inbox LIMIT 0').all();
-      this.db.prepare('SELECT session_id,agent_id,harness,cwd,config_json,native_ref_json FROM sessions LIMIT 0').all();
+      this.db.prepare('SELECT session_id,agent_id,harness,cwd,config_json,auth_json,system_prompt,native_ref_json,updated_at FROM main_session LIMIT 0').all();
     } catch { this.db.close(); throw new Error('SQLite 结构与当前 schema.sql 不一致，请按 AGENTS.md 停服、备份并在本机直接调整结构'); }
   }
 
@@ -63,19 +63,37 @@ export class Store {
   }
 
   session(agentId: string): SessionRecord | undefined {
-    return this.db.prepare('SELECT * FROM sessions WHERE agent_id=?').get(agentId) as unknown as SessionRecord | undefined;
+    return this.db.prepare('SELECT session_id,agent_id,harness,cwd,config_json,native_ref_json,updated_at FROM main_session WHERE agent_id=?').get(agentId) as unknown as SessionRecord | undefined;
   }
   sessionById(id: string): SessionRecord | undefined {
-    return this.db.prepare('SELECT * FROM sessions WHERE session_id=?').get(id) as unknown as SessionRecord | undefined;
+    return this.db.prepare('SELECT session_id,agent_id,harness,cwd,config_json,native_ref_json,updated_at FROM main_session WHERE session_id=?').get(id) as unknown as SessionRecord | undefined;
   }
-  configure(agentId: string, harness: string, cwd: string, settings: unknown) {
-    this.db.prepare(`INSERT INTO sessions (session_id,agent_id,harness,cwd,config_json,native_ref_json) VALUES (?,?,?,?,?,NULL)
-      ON CONFLICT(agent_id) DO UPDATE SET cwd=excluded.cwd,config_json=excluded.config_json`)
-      .run(randomUUID(), agentId, harness, cwd, JSON.stringify(settings));
+  configuration(agentId: string): StoredConfiguration {
+    const row = this.db.prepare('SELECT config_json,auth_json,system_prompt FROM main_session WHERE agent_id=?').get(agentId);
+    return row ? { settings: JSON.parse(String(row.config_json)), auth: JSON.parse(String(row.auth_json)), systemPrompt: row.system_prompt as string | null }
+      : { settings: {}, auth: {}, systemPrompt: null };
+  }
+  configure(agentId: string, harness: string, cwd: string, configuration: StoredConfiguration) {
+    this.db.prepare(`INSERT INTO main_session (session_id,agent_id,harness,cwd,config_json,auth_json,system_prompt,native_ref_json,updated_at)
+      VALUES (?,?,?,?,?,?,?,NULL,?) ON CONFLICT(agent_id) DO UPDATE SET cwd=excluded.cwd,
+      config_json=excluded.config_json,auth_json=excluded.auth_json,system_prompt=excluded.system_prompt,updated_at=excluded.updated_at`)
+      .run(randomUUID(), agentId, harness, cwd, JSON.stringify(configuration.settings), JSON.stringify(configuration.auth), configuration.systemPrompt, Date.now());
     return this.session(agentId)!;
   }
+  auth(agentId: string): Record<string, unknown> {
+    const row = this.db.prepare('SELECT auth_json FROM main_session WHERE agent_id=?').get(agentId);
+    if (!row) throw new Error('会话不存在');
+    return JSON.parse(String(row.auth_json));
+  }
+  credential(agentId: string, provider: string, value: unknown) {
+    // Synchronous read/merge/write preserves credentials belonging to other providers.
+    const auth = this.auth(agentId);
+    if (value === undefined) delete auth[provider]; else auth[provider] = value;
+    this.db.prepare('UPDATE main_session SET auth_json=?,updated_at=? WHERE agent_id=?')
+      .run(JSON.stringify(auth), Date.now(), agentId);
+  }
   nativeRef(id: string, ref: unknown) {
-    this.db.prepare('UPDATE sessions SET native_ref_json=? WHERE session_id=?').run(JSON.stringify(ref), id);
+    this.db.prepare('UPDATE main_session SET native_ref_json=?,updated_at=? WHERE session_id=?').run(JSON.stringify(ref), Date.now(), id);
   }
   nextInput(agentId: string): InboxRow | undefined {
     return this.db.prepare("SELECT * FROM inbox WHERE agent_id=? AND state<>'accepted' ORDER BY id LIMIT 1").get(agentId) as unknown as InboxRow | undefined;

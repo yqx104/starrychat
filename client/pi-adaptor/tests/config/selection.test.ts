@@ -1,22 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { test } from 'node:test';
-import { readModelSelection, writeModelSelection } from '../../src/config/selection.ts';
-import { ConfigurationError } from '../../src/model/errors.ts';
+import { readModelSelection } from '../../src/config/selection.ts';
 
-test('model selection is saved privately without discarding unrelated Pi settings or overwriting corrupt files', t => {
-  const directory = mkdtempSync(join(tmpdir(), 'pi-selection-'));
-  t.after(() => rmSync(directory, { recursive: true, force: true }));
-  writeFileSync(join(directory, 'settings.json'), JSON.stringify({ retry: { enabled: false } }));
-  writeModelSelection(directory, { provider: 'agent', model: 'model' });
-  assert.deepEqual(readModelSelection(directory), { provider: 'agent', model: 'model' });
-  assert.deepEqual(JSON.parse(readFileSync(join(directory, 'settings.json'), 'utf8')).retry, { enabled: false });
-  writeModelSelection(directory, {});
-  assert.deepEqual(readModelSelection(directory), { provider: undefined, model: undefined });
-  writeFileSync(join(directory, 'settings.json'), '{invalid-private-content');
-  assert.throws(() => readModelSelection(directory), ConfigurationError);
-  assert.throws(() => writeModelSelection(directory, {}), ConfigurationError);
-  assert.equal(readFileSync(join(directory, 'settings.json'), 'utf8'), '{invalid-private-content');
+test('selection and thinking are explicit startup values, without file or history fallbacks', () => {
+  assert.deepEqual(readModelSelection({ defaultProvider: 'agent', defaultModel: 'model', defaultThinkingLevel: 'high' }),
+    { provider: 'agent', model: 'model', thinking_level: 'high' });
+  assert.deepEqual(readModelSelection({}), { provider: undefined, model: undefined, thinking_level: 'medium' });
+  for (const input of [{ defaultProvider: 7 }, { defaultModel: ' ' }, { defaultThinkingLevel: 'unknown' }]) {
+    assert.throws(() => readModelSelection(input));
+  }
 });

@@ -1,10 +1,11 @@
 // Native Pi RPC protocol fixture. No model or external service is used.
 import { createInterface } from 'node:readline';
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, createReadStream, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
 const arg = name => process.argv[process.argv.indexOf(name) + 1];
+for await (const _chunk of createReadStream('', { fd: 3 })) { /* Drain private bootstrap data. */ }
 const config = existsSync('fixture.json') ? JSON.parse(readFileSync('fixture.json', 'utf8')) : {};
 const file = process.argv.includes('--session') ? arg('--session') : join(arg('--session-dir'), `${arg('--session-id')}.jsonl`);
 const sessionId = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8').split('\n')[0]).id : arg('--session-id');

@@ -10,6 +10,7 @@ export interface SessionState {
   nativeRef: unknown;
   status: 'idle' | 'busy' | 'compacting';
   pending: number; model: { provider: string; id: string } | null;
+  thinkingLevel?: string;
 }
 export interface SessionEvent {
   type: 'text' | 'tool' | 'queue' | 'activity' | 'error' | 'state';
@@ -30,8 +31,16 @@ export interface Session {
 }
 
 export interface AgentContext { root: string; cwd: string }
+export interface StoredConfiguration {
+  settings: unknown;
+  auth: Record<string, unknown>;
+  systemPrompt: string | null;
+}
+export interface CredentialConnection { url: string; token: string }
 export interface OpenConfig extends AgentContext {
   sessionDir: string; settings: unknown; nativeRef: unknown; allowCreate: boolean;
+  systemPrompt: string | null;
+  credentials?: CredentialConnection;
   mcpServers?: McpConnection[];
 }
 export interface RuntimeConfiguration {
@@ -43,10 +52,10 @@ export interface RuntimeConfiguration {
 }
 export interface Harness {
   readonly id: string;
-  readConfig(context: AgentContext, settings: unknown): RuntimeConfiguration;
+  readConfig(context: AgentContext, stored: StoredConfiguration): RuntimeConfiguration;
   // Pure validation runs before lifecycle checks; saving runs only after edits are allowed.
   validateConfig(input: unknown): void;
-  saveConfig(context: AgentContext, input: unknown, settings: unknown): unknown;
+  saveConfig(context: AgentContext, input: unknown, stored: StoredConfiguration): StoredConfiguration;
   // Check stored configuration/reference against the assigned directories without writing files.
   validateSession(config: OpenConfig): void;
   createSession(config: OpenConfig): Session;

@@ -29,17 +29,15 @@ export interface Config {
   im_base_url: string;
   trigger_ws_url: string;
 }
-export interface SystemPromptConfiguration {
-  mode: 'default' | 'replace';
-  text: string;
-}
+export type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 export interface RuntimeConfig {
   harness: 'pi';
   config: {
     provider?: string;
     model?: string;
     extensions?: string[];
-    system_prompt: SystemPromptConfiguration;
+    system_prompt: string;
+    thinking_level: ThinkingLevel;
   };
 }
 export interface RuntimeDirectories {
@@ -114,7 +112,8 @@ export interface UpdateRuntimeInput {
     api?: string;
     api_key?: string;
     clear_api_key?: boolean;
-    system_prompt: SystemPromptConfiguration;
+    system_prompt: string;
+    thinking_level: ThinkingLevel;
     extensions: string[];
   };
 }

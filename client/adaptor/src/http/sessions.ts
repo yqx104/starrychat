@@ -37,7 +37,8 @@ export async function handleSessions(request: IncomingMessage, response: ServerR
     } else {
       const config = sessions.runtimeConfig(id);
       if (method === 'GET') return json(response, 200, config);
-      if (method === 'PATCH') return json(response, 200, await sessions.configure(id, await body(request)));
+      // A 1 MiB prompt can occupy 6 MiB when JSON escapes every character.
+      if (method === 'PATCH') return json(response, 200, await sessions.configure(id, await body(request, 8 * 1024 * 1024)));
     }
   }
   return false;

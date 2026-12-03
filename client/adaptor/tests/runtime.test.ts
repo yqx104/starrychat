@@ -9,7 +9,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { test, type TestContext } from 'node:test';
 import { Store } from '../src/repository/store.ts';
 import type { Delivery } from '../src/model/types.ts';
-import { piDirectories, writeModelSelection } from '@starrychat/pi-adaptor';
+import { piDirectories } from '@starrychat/pi-adaptor';
 import { Sessions } from '../src/service/sessions.ts';
 import { prepareAgentDirectories } from '../src/service/directories.ts';
 import { Dispatcher } from '../src/service/dispatch.ts';
@@ -43,8 +43,8 @@ function setup(t: TestContext) {
     const { cwd, pi_config_dir } = piDirectories(prepareAgentDirectories(config, id));
     writeFileSync(join(cwd, 'fixture.json'), JSON.stringify(fixture));
     store.add({ agent_id: id, username: id, name: id, token: 'private-im-token', expires_at: Date.now() + 3600000 });
-    writeModelSelection(pi_config_dir, { provider: 'fixture', model: 'fixture' });
-    store.configure(id, 'pi', cwd, { pi_config_dir });
+    store.configure(id, 'pi', cwd, { settings: { settings: { defaultProvider: 'fixture', defaultModel: 'fixture' }, models: {}, extensions: [] },
+      auth: {}, systemPrompt: 'fixture prompt' });
     return cwd;
   };
   const inputs = (id: string) => store.inbox(id, Number.MAX_SAFE_INTEGER, 100).messages;

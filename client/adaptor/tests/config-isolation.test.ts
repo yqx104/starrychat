@@ -45,7 +45,7 @@ test('private Pi configuration gates dispatch, ignores host keys and isolates tw
   let sessions = new Sessions(store, config); let dispatcher = new Dispatcher(store, sessions);
   sessions.onReady = id => dispatcher.wake(id); dispatcher.start();
   const connections = new Connections(store, config);
-  const http = createApp(config, new Agents(store, config, connections, sessions), sessions, () => store.ping());
+  const http = createApp(config, new Agents(store, config, connections, sessions), sessions, () => store.checkHealth());
   http.listen(0, '127.0.0.1'); await once(http, 'listening');
   const httpAddress = http.address(); assert(httpAddress && typeof httpAddress === 'object');
   const runtimeRequest = async (id: string, input?: object, status = 200) => {
@@ -67,7 +67,7 @@ test('private Pi configuration gates dispatch, ignores host keys and isolates tw
     store.add({ agent_id: id, name: id, username: id, token: 'private-im-token', expires_at: Date.now() + 3600000 });
     prepareAgentDirectories(config, id);
   }
-  await sessions.configure('a', { harness: 'pi', config: {} });
+  await sessions.configure('a', { harness: 'pi', config: { system_prompt: 'Agent A identity' } });
   await until(() => sessions.view('a').status === 'unconfigured', 'empty config must be unconfigured');
   assert.equal(sessions.current('a'), undefined);
   const original = store.session('a')!;
@@ -80,11 +80,9 @@ test('private Pi configuration gates dispatch, ignores host keys and isolates tw
   await until(() => sessions.view('a').status === 'unconfigured', 'host DeepSeek credentials must not make the model available');
   assert.equal(sessions.view('a').model, null); assert.equal(sessions.current('a'), undefined);
   const aDir = join(config.agent_root, 'a', 'pi-config');
+  // Legacy files cannot override SQLite, even when corrupt.
+  mkdirSync(aDir, { recursive: true });
   writeFileSync(join(aDir, 'auth.json'), '{invalid');
-  await runtimeRequest('a', { provider: 'deepseek', model: 'deepseek-v4-pro' }, 400);
-  assert.match((await runtimeRequest('a')).configuration_issue, /auth.json/);
-  assert.equal(readFileSync(join(aDir, 'auth.json'), 'utf8'), '{invalid');
-  writeFileSync(join(aDir, 'auth.json'), '{}');
   await sessions.configure('a', { harness: 'pi', config: { provider: 'missing-provider', model: 'missing-model' } });
   assert.equal(sessions.view('a').status, 'unconfigured', 'an unknown model must remain editable without a fallback');
   assert.equal(requests.length, 0);
@@ -95,7 +93,7 @@ test('private Pi configuration gates dispatch, ignores host keys and isolates tw
     mkdirSync(join(dirs.cwd, '.pi'));
     writeFileSync(join(dirs.cwd, '.pi', 'settings.json'), JSON.stringify({ defaultProvider: 'deepseek', defaultModel: 'deepseek-v4-pro' }));
     await runtimeRequest(id, { provider: 'local-only', model: 'local-model', base_url: `http://127.0.0.1:${address.port}/v1`,
-      api: 'openai-completions', api_key: id === 'a' ? 'agent-a-$KEY' : 'agent-b-key' });
+      api: 'openai-completions', api_key: id === 'a' ? 'agent-a-$KEY' : 'agent-b-key', system_prompt: `Agent ${id} identity` });
   }
   await until(() => !!sessions.current('a') && !!sessions.current('b'), 'both independently configured Pi instances must start');
   store.receive({ agent_id: 'b', channel_id: 'direct', message: { message_id: 'two', channel_type: 'im_direct',
@@ -107,8 +105,9 @@ test('private Pi configuration gates dispatch, ignores host keys and isolates tw
   for (const id of ['a', 'b']) {
     const record = store.session(id)!; const saved = JSON.parse(record.config_json);
     assert.equal(saved.provider, undefined); assert.equal(saved.model, undefined);
-    const settings = JSON.parse(readFileSync(join(saved.pi_config_dir, 'settings.json'), 'utf8'));
-    assert.equal(settings.defaultProvider, 'local-only'); assert.deepEqual(settings.retry, { enabled: false });
+    assert.equal(saved.settings.defaultProvider, 'local-only');
+    assert.equal(saved.settings.retry, undefined, 'legacy settings files are ignored');
+    assert.equal(store.configuration(id).systemPrompt, `Agent ${id} identity`);
     assert(!JSON.stringify(sessions.runtimeConfig(id)).includes(`agent-${id}-key`));
     assert(existsSync(JSON.parse(record.native_ref_json!).session_file));
   }
@@ -116,7 +115,7 @@ test('private Pi configuration gates dispatch, ignores host keys and isolates tw
   await runtimeRequest('a', { provider: 'local-only', model: 'local-model', api_key: 'replacement' }, 409);
   store.enable('a', false); await sessions.reconcile('a');
   await runtimeRequest('a', { provider: 'local-only', model: 'local-model', api_key: '' });
-  assert.equal(JSON.parse(readFileSync(join(aDir, 'auth.json'), 'utf8'))['local-only'].key, 'agent-a-$$KEY');
+  assert.equal((store.auth('a')['local-only'] as any).key, 'agent-a-$KEY');
   await runtimeRequest('a', { provider: 'local-only', model: 'local-model', clear_api_key: true });
   store.enable('a', true); await sessions.reconcile('a');
   assert.equal(sessions.view('a').status, 'unconfigured');
@@ -124,7 +123,9 @@ test('private Pi configuration gates dispatch, ignores host keys and isolates tw
   assert.equal(sessions.view('b').status, 'idle');
   dispatcher.stop(); await sessions.close(); await dispatcher.drain();
   // Remove only A's selection: its history and B's valid configuration cannot supply a fallback model.
-  writeFileSync(join(aDir, 'settings.json'), '{}');
+  const savedA = store.configuration('a');
+  (savedA.settings as any).settings = {};
+  store.configure('a', 'pi', store.session('a')!.cwd, savedA);
   sessions = new Sessions(store, config); dispatcher = new Dispatcher(store, sessions);
   sessions.onReady = id => dispatcher.wake(id); sessions.startAll(); dispatcher.start();
   await until(() => sessions.view('a').status === 'unconfigured' && sessions.view('b').status === 'idle', 'restart must preserve independent configuration states');

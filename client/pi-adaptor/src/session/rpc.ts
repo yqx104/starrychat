@@ -1,5 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createInterface } from 'node:readline';
+import type { Writable } from 'node:stream';
 import type { JsonAgentSessionEvent, ModelInfo, RpcCommand, RpcResponse, RpcSessionState } from '@earendil-works/pi-coding-agent';
 
 export class RpcProcessError extends Error {
@@ -15,13 +16,13 @@ export class PiRpc {
   private sequence = 0;
   private listeners = new Set<(event: JsonAgentSessionEvent) => void>();
   private pending = new Map<string, { resolve(value: RpcResponse): void; reject(error: Error): void }>();
-  private options: { cliPath: string; cwd: string; env: Record<string, string>; args: string[] };
+  private options: { cliPath: string; cwd: string; env: Record<string, string>; args: string[]; bootstrap: unknown };
 
-  constructor(options: { cliPath: string; cwd: string; env: Record<string, string>; args: string[] }) { this.options = options; }
+  constructor(options: { cliPath: string; cwd: string; env: Record<string, string>; args: string[]; bootstrap: unknown }) { this.options = options; }
 
   async start() {
     const child = spawn(process.execPath, [this.options.cliPath, '--mode', 'rpc', ...this.options.args],
-      { cwd: this.options.cwd, env: this.options.env, stdio: ['pipe', 'pipe', 'pipe'] });
+      { cwd: this.options.cwd, env: this.options.env, stdio: ['pipe', 'pipe', 'pipe', 'pipe'] });
     this.child = child;
     child.stderr.on('data', chunk => { this.stderr = (this.stderr + String(chunk)).slice(-16384); });
     child.on('error', error => this.fail(error));
@@ -45,6 +46,10 @@ export class PiRpc {
     await new Promise<void>((resolve, reject) => {
       child.once('spawn', resolve); child.once('error', reject);
     });
+    // Dedicated pipe: no prompt/credential capability in argv, environment or the public RPC stream.
+    const bootstrap = child.stdio[3] as Writable;
+    bootstrap.on('error', error => this.fail(error));
+    bootstrap.end(JSON.stringify(this.options.bootstrap));
   }
 
   private fail(error: Error) {

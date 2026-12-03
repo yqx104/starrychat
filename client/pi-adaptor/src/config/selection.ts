@@ -1,31 +1,18 @@
-import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { randomUUID } from 'node:crypto';
 import { ConfigurationError } from '../model/errors.ts';
-import { assertConfigComplete, readPrivateConfig } from './files.ts';
 
-export interface ModelSelection { provider?: string; model?: string }
+export const thinkingLevels = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
+export type ThinkingLevel = typeof thinkingLevels[number];
+export interface ModelSelection { provider?: string; model?: string; thinking_level?: ThinkingLevel }
 
-export function readModelSelection(directory: string): ModelSelection {
-  assertConfigComplete(directory);
-  const settings = readPrivateConfig(directory, 'settings.json');
+export function readModelSelection(settings: Record<string, unknown>): ModelSelection {
   for (const key of ['defaultProvider', 'defaultModel']) {
     if (settings[key] !== undefined && (typeof settings[key] !== 'string' || !settings[key].trim())) {
-      throw new ConfigurationError('请检查 pi-config/settings.json 中的 defaultProvider 和 defaultModel');
+      throw new ConfigurationError('请检查配置中的 defaultProvider 和 defaultModel');
     }
   }
-  return { provider: settings.defaultProvider as string | undefined, model: settings.defaultModel as string | undefined };
-}
-
-export function writeModelSelection(directory: string, selection: ModelSelection) {
-  const settings = readPrivateConfig(directory, 'settings.json');
-  if (selection.provider && selection.model) {
-    settings.defaultProvider = selection.provider; settings.defaultModel = selection.model;
-  } else { delete settings.defaultProvider; delete settings.defaultModel; }
-  mkdirSync(directory, { recursive: true, mode: 0o700 });
-  const temporary = join(directory, `.settings-${randomUUID()}.tmp`);
-  try {
-    writeFileSync(temporary, JSON.stringify(settings, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
-    renameSync(temporary, join(directory, 'settings.json'));
-  } finally { rmSync(temporary, { force: true }); }
+  if (settings.defaultThinkingLevel !== undefined && !thinkingLevels.includes(settings.defaultThinkingLevel as ThinkingLevel)) {
+    throw new ConfigurationError('思考强度无效');
+  }
+  return { provider: settings.defaultProvider as string | undefined, model: settings.defaultModel as string | undefined,
+    thinking_level: settings.defaultThinkingLevel as ThinkingLevel | undefined ?? 'medium' };
 }

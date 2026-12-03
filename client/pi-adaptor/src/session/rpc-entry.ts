@@ -1,6 +1,8 @@
 import { createAgentSessionRuntime, parseArgs, runRpcMode, SessionManager } from '@earendil-works/pi-coding-agent';
 import { ConfigurationError } from '../model/errors.ts';
 import { privateRuntimeFactory } from './runtime.ts';
+import { createReadStream } from 'node:fs';
+import type { RuntimeBootstrap } from '../model/types.ts';
 
 process.title = 'starrychat-pi-rpc';
 process.env.PI_CODING_AGENT = 'true';
@@ -14,7 +16,10 @@ try {
   const cwd = process.cwd();
   const sessionManager = args.session ? SessionManager.open(args.session, args.sessionDir, cwd)
     : SessionManager.create(cwd, args.sessionDir, { id: args.sessionId });
-  const runtime = await createAgentSessionRuntime(privateRuntimeFactory(args.extensions), { cwd, agentDir, sessionManager });
+  const chunks: Buffer[] = [];
+  for await (const chunk of createReadStream('', { fd: 3 })) chunks.push(Buffer.from(chunk));
+  const bootstrap = JSON.parse(Buffer.concat(chunks).toString('utf8')) as RuntimeBootstrap;
+  const runtime = await createAgentSessionRuntime(privateRuntimeFactory(bootstrap), { cwd, agentDir, sessionManager });
   await runRpcMode(runtime);
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error));

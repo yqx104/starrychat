@@ -1,13 +1,13 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { APIError } from '../model/errors.ts';
 
-export async function body(request: IncomingMessage): Promise<Record<string, unknown>> {
+export async function body(request: IncomingMessage, limit = 1024 * 1024): Promise<Record<string, unknown>> {
   if (!request.headers['content-type']?.startsWith('application/json')) throw new APIError(400, 'INVALID_REQUEST', '请求需要 JSON');
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of request) {
     size += chunk.length;
-    if (size > 1024 * 1024) throw new APIError(413, 'INVALID_REQUEST', '请求过大');
+    if (size > limit) throw new APIError(413, 'INVALID_REQUEST', '请求过大');
     chunks.push(chunk);
   }
   try {

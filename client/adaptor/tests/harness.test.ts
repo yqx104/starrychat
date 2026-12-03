@@ -29,12 +29,12 @@ function fixture(t: TestContext) {
   const harness: Harness = {
     id: 'fixture',
     readConfig(context, settings) {
-      return { config: settings ?? { flavour: 'default' }, directories: { cwd: context.cwd }, configuration_issue: null, choices: ['one', 'two'] };
+      return { config: settings.settings ?? { flavour: 'default' }, directories: { cwd: context.cwd }, configuration_issue: null, choices: ['one', 'two'] };
     },
     validateConfig(input) {
       if (!input || typeof (input as { flavour?: unknown }).flavour !== 'string') throw new ConfigurationError('flavour required');
     },
-    saveConfig(_context, input) { saves++; return { choice: (input as { flavour: string }).flavour }; },
+    saveConfig(_context, input) { saves++; return { settings: { choice: (input as { flavour: string }).flavour }, auth: {}, systemPrompt: 'fixture' }; },
     validateSession() {},
     createSession(options) {
       const nativeRef = options.nativeRef ?? { thread_key: 'opaque:thread', checkpoint: [7, 'v1'] };

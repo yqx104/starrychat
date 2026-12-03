@@ -74,41 +74,43 @@ ADAPTOR_API_TARGET=http://127.0.0.1:4183 npm run dev --workspace=@starrychat/ada
 
 ## Pi 配置与生命周期
 
-首次成功接入账号时，adaptor 在 `<agent_root>/<agent_id>/` 下自动创建 `workspace/`、`sessions/`；创建失败时不会保存本机 Agent 记录。Pi 私有 `pi-config/` 由 pi-adaptor 在保存配置时创建，既有目录继续复用。工作目录、Pi 私有配置目录和会话历史目录在“运行配置”页面只读展示。当前只注册 `harness=pi`。Provider、Model 必须同时填写，保存到该 Agent 的 `pi-config/settings.json` 中的 `defaultProvider`、`defaultModel`；清空两项后回到待配置。SQLite 只保留目录、扩展路径和会话绑定，不再另存模型选择。
+首次成功接入账号时，adaptor 在 `<agent_root>/<agent_id>/` 下自动创建 `workspace/`、`sessions/`；创建失败时不会保存本机 Agent 记录。当前只注册 `harness=pi`，每个 Agent 的配置统一保存在 SQLite 的 `main_session` 行中。`config_json` 包含 `settings`、`models` 和 `extensions`；`auth_json` 保存各 Provider 的 API Key／OAuth；`system_prompt` 是独立 TEXT 字段。目录由 adaptor 管理，前端只读展示。
 
-运行配置页面可填写 Provider、Model、接口地址（Base URL）和 API Key。Provider 和 Model 提供内置候选，也支持手填；内置模型自动确定接口类型，自定义模型需要选择 Chat Completions、Responses、Anthropic Messages 或 Google Generative AI。内置模型接口地址留空使用默认值；自定义模型需要填写地址和协议。Base URL 不包含具体请求路径、查询参数或 URL 认证信息。已知内置模型保留 Pi 的能力和兼容参数；已有自定义模型的其他参数也保留。
+运行配置可填写 Provider、Model、思考强度、接口地址（Base URL）、协议、API Key、系统提示词和扩展路径。Provider 与 Model 必须同时填写；显式清空两项后回到待配置，认证保留。内置模型保留 Pi 的能力和兼容参数；已有自定义模型的其他参数也保留。Base URL 不包含请求路径、查询参数或 URL 认证信息。思考强度保存到 `settings.defaultThinkingLevel`，启动时明确传给 SDK，实际强度按模型支持范围处理；历史中的模型和思考强度不能覆盖本次配置。
 
-系统提示词只支持“Pi 默认”和“替换”。替换模式将非空正文原样保存到该 Agent 的 `pi-config/SYSTEM.md`（UTF-8 最多 64 KiB，权限 `0600`）；切回默认会移除该文件。重新打开表单会回显当前模式和正文。替换沿用 Pi 原生语义：替换默认提示词主体，项目指令、Skills、工作目录信息仍会加入，工具能力不变。adaptor 的 Pi 实例忽略工作目录 `.pi/SYSTEM.md` 和所有 `APPEND_SYSTEM.md`，不提供追加模式。配置仅写私有文件，不保存到 SQLite；运行中需要先停用再修改，下次启用加载新提示词并恢复原会话历史。API 单独提交提示词时保留模型选择；显式提交空字符串的 Provider 和 Model 则清除选择，认证仍保留。
+提示词只有替换语义，不提供 Pi 默认模式。保存时要求非空 Markdown 文本，原样存入 `system_prompt`，UTF-8 上限 **1 MiB（1,048,576 字节）**；前端、接口和 SQLite 约束都检查大小。NULL 仅表示尚未配置，不能启动 Pi。前端始终提交正文；API 省略字段可保留原值，但首次保存必须提供非空正文。项目指令、Skills 和工作目录信息仍按 Pi 的规则加入，工具能力不变。实例忽略原 `SYSTEM.md`、工作目录 `.pi/SYSTEM.md` 和所有 `APPEND_SYSTEM.md`。
 
-模型定义和接口放在该 Agent 的 `pi-config/models.json`，API Key／OAuth 认证放在 `auth.json`。页面提交的 API Key 按字面值保存，留空保持已有 Key；勾选清除才删除，切换 Provider 不复制旧 Key。保存所选 Provider 时，其旧 `models.json.apiKey` 收敛到 `auth.json`，清除时同时消除旧 Key 的兜底。OAuth 保持原状，只有显式输入新 API Key 才替换。GET 接口只返回 `has_api_key`／`has_oauth`，不回显密钥或认证 headers；密钥不写 SQLite、日志或浏览器持久存储。
+API Key 按字面值存入 `auth_json`，留空保留已有 Key，显式清除才删除；切换 Provider 不复制 Key，其他 Provider 和 OAuth 数据保留。GET 只返回 `has_api_key`／`has_oauth`，不回显密钥或认证 headers。状态轮询不读取认证和提示词字段。保存和启停按 Agent 串行执行，校验后用一个 SQLite 语句原子更新全部配置，保留主会话 ID 与原生历史引用；不维护 JSON 文件与数据库之间的双向同步。
 
-保存和启停按 Agent 串行执行，先校验全部文件再以 `0600` 临时文件逐个原子替换，目录为 `0700`；保留其他 Provider 和设置，失败回滚已写文件。`.config-save-pending` 标记尚未完成的保存；异常中断或回滚失败时 Pi 保持待配置，人工核对恢复文件后移除标记再保存。损坏文件不会被静默覆盖。“保存并检查”检查本地配置及 Pi 启动，不发送试探模型请求；远端认证和模型是否可用以实际请求结果为准。
+启动时，adaptor 读取配置并通过独立进程管道传入 Pi 子进程。`SettingsManager.inMemory` 使用设置快照，提示词直接传给 ResourceLoader。Pi SDK 的完整模型覆盖配置要求文件路径，因此只在本次进程的私有 `.runtime-*/` 目录生成派生的 `models.json` 与模型缓存，关闭时删除；它们不是配置源，不回写数据库。旧 `pi-config/settings.json`、`models.json`、`auth.json` 不参与启动。资源目录中的 MCP、Skills、扩展及项目上下文规则保持不变。
 
-Pi 子进程仅继承启动所需的环境变量白名单，通过 `PI_CODING_AGENT_DIR` 定位实例私有配置；pi-adaptor 使用公开 SDK 的存储、Provider 和资源加载接口实施隔离，不修改上游源码。不读取宿主机的模型密钥、云认证环境变量或用户目录中的云认证链。配置值不执行 `!command`，环境变量引用仅能使用私有凭据内显式保存的 `env`。工作目录 `.pi/settings.json`、会话中的旧模型和模型目录缓存都不能替代私有模型选择或认证。普通 Pi CLI 保持上游行为。
+认证由子进程的公开 `CredentialStore` 访问 adaptor 的临时 loopback HTTP 接口：每个进程使用独立随机凭据，只能访问对应 Agent；并发读取合并为一次在途快照。OAuth 的读取、续期、写入在 Provider 独占租约内完成，直接更新 `auth_json`，不会覆盖其他 Provider。停用时先等待正在进行的续期提交，再撤销进程凭据并关闭 Pi。租约超时使旧进程的写入权限失效；普通设置无需运行时回写。
 
-缺少模型选择、所选模型不可用、认证缺失或配置 JSON 无法读取时显示“待配置”；检查过程中创建的 RPC 会被关闭，不保留可派发实例。Trigger 连接、收件落盘和 ACK 继续工作，输入保留为 `pending`，配置完成前不提交给 Pi。IM 登录与模型认证互相独立。
+Pi 子进程只继承启动所需环境变量，通过公开 SDK 接口接入配置，不修改上游。不读取宿主机模型密钥、云认证环境或用户目录云认证链；模型配置不执行命令或解析宿主环境引用。工作目录 `.pi/settings.json` 和旧历史不能替代数据库配置。普通 Pi CLI 保持上游行为。
+
+缺少模型选择、系统提示词、私有认证或所选模型不可用时显示“待配置”；检查过程中创建的 RPC 会被关闭，不保留可派发实例。Trigger 连接、收件落盘和 ACK 继续工作，输入保留为 `pending`，配置完成前不提交给 Pi。IM 登录与模型认证互相独立。
 
 每个配置完整且启用的 Agent 常驻一个 Pi 主会话及一个 RPC 进程。来自不同单聊、群聊的输入汇入该主会话，并保留消息、发送者、来源和引用信息。统一的“启用／停用 Agent”控制 Trigger 连接和 Pi 进程；“中止当前执行”只中止工作。网络重连和重新认证不会更换主会话；Pi 故障不影响收件，Trigger 断线不停止 Pi。浏览器关闭不影响后台运行。
 
-运行中的实例修改配置需要先停用 Agent，保存后在下次启用时生效。“待配置”状态可在 Agent 启用时直接编辑；在运行配置填写模型、接口和认证后点“保存并检查”，检查成功才启动并继续派发积压输入。会话绑定保持不变；修改模型或扩展配置会保留原有历史。异常实例关闭后保留错误状态，由用户停用／重新启用重试，不自动循环重启。每个实例每 10 秒探测一次，单次 RPC 超时 30 秒；关闭先给 abort 最多 3 秒，再以 SIGTERM 停止子进程，约 1 秒后可使用 SIGKILL 清理。
+运行中的实例修改配置需要先停用 Agent，保存后在下次启用时生效。“待配置”状态可在 Agent 启用时直接编辑；在运行配置填写模型、接口、认证和提示词后点“保存并检查”，检查成功才启动并继续派发积压输入。会话绑定保持不变；修改模型或扩展配置会保留原有历史。异常实例关闭后保留错误状态，由用户停用／重新启用重试，不自动循环重启。每个实例每 10 秒探测一次，单次 RPC 超时 30 秒；关闭先给 abort 最多 3 秒，再以 SIGTERM 停止子进程，约 1 秒后可使用 SIGKILL 清理。
 
 目录布局如下；停用、重启和重新认证都会复用同一 Agent 的目录，文件不会被清空。工作目录决定 Pi 的初始执行位置，不提供文件访问隔离。
 
 ```text
 <agent_root>/<agent_id>/
 ├── workspace/                  # RPC cwd，工作文件
-├── pi-config/                  # auth.json、models.json、settings.json 等
+├── pi-config/                  # MCP、Skills、扩展和上下文资源
 └── sessions/<session_id>/      # Pi 原生 JSONL 历史
 ```
 
-已有 Agent 调整 `agent_root` 时必须先停服、备份，再手动搬迁其工作文件、Pi 私有配置和历史，并同步 SQLite 的 `sessions.cwd`、`config_json.pi_config_dir`、`native_ref_json.session_file`。保持 Agent、主会话和 Pi 原生会话 ID 不变；原工作目录若由项目或其他 Agent 共用，应先核对文件归属。验证启动和历史恢复后删除备份。启动不会自动搬迁或改写旧路径；路径不符合新布局时拒绝启动该 Pi 实例并显示错误，收件服务继续运行。
+已有 Agent 调整 `agent_root` 时必须先停服、备份，再手动搬迁其工作文件、Pi 私有配置和历史，并同步 SQLite 的 `main_session.cwd`、`native_ref_json.session_file`。保持 Agent、主会话和 Pi 原生会话 ID 不变；原工作目录若由项目或其他 Agent 共用，应先核对文件归属。验证启动和历史恢复后删除备份。启动不会自动搬迁或改写旧路径；路径不符合新布局时拒绝启动该 Pi 实例并显示错误，收件服务继续运行。
 
 ## 数据和鉴权
 
 完整表结构在 [sql/schema.sql](sql/schema.sql)：
 
 - `agents`：IM 身份、显示名与用户名缓存、短期 Bearer Token、到期时间、启用设置和时间戳。账号密码仅用于登录，不落盘；MVP 的 Token 保存在私有 SQLite 文件内，不返回给浏览器。
-- `sessions`：每个 Agent 一个稳定主 session，保存 harness、工作目录、运行配置和驱动拥有的原生引用。Pi 历史保存在 `<agent_root>/<agent_id>/sessions/<session_id>/`；首次打开前保存 Pi 生成的 ID，文件实际生成后再保存路径，未启动的新增会话引用可为空。
+- `main_session`：每个 Agent 一个稳定主 session，保存 harness、工作目录、`config_json`、`auth_json`、独立 `system_prompt`、驱动拥有的原生引用及毫秒时间戳 `updated_at`。Pi 历史保存在 `<agent_root>/<agent_id>/sessions/<session_id>/`；首次打开前保存 Pi 生成的 ID，文件实际生成后再保存路径，未启动的新增会话引用可为空。
 - `inbox`：本地递增 ID、接收 Agent、消息 ID、channel ID、完整消息 JSON、投递状态、接收回执、最近错误和接收时间。`(agent_id, message_id)` 唯一；按本地 ID 提交输入，不用不同 IM 会话各自的 `message_seq` 做全局排序。
 
 后端把账号交给 IM 登录，确认 `kind=agent` 后使用 IM 返回的 ID，不允许客户端自行指定身份。Trigger 在每次 WS 握手时调用 IM `/auth/me` 验证身份，并通过 `ready` 帧将 IM 续签的 Token 返回给本机后端保存。客户端到期前重连续签，过期的凭据需要重新认证；Trigger 到期关闭连接。IM 使用七天滚动有效期，已签发且未过期的 Token 没有即时撤销能力。
@@ -150,8 +152,8 @@ adaptor 只向会话工厂传递 `{name,url,headers}`。pi-adaptor 在启动 RPC
 | `PATCH /agents/{id}` | `{enabled:boolean}`；返回 `{agent}` |
 | `POST /agents/{id}/reauthenticate` | `{username,password}`；必须是同一 IM Agent，返回 `{agent}` |
 | `GET /agents/{id}/inbox` | 可选 `before_id`、`limit`（默认 50，最大 100）；返回 `{messages,has_more}`，按本地 ID 降序 |
-| `GET /agents/{id}/runtime` | 返回 `{runtime,model_options,configuration_issue,directories:{cwd,pi_config_dir,sessions_dir}}`；始终返回 Pi 配置对象，模型选择来自私有文件；`model_options` 包含模型候选、接口和认证是否已保存，不含密钥；`sessions_dir` 是该 Agent 的历史根目录 |
-| `PATCH /agents/{id}/runtime` | 保存 `{harness:"pi",config:{provider?,model?,base_url?,api?,api_key?,clear_api_key?,system_prompt?,extensions?}}`；模型、接口、密钥和提示词写入私有文件；`system_prompt` 为 `{mode:"default",text:""}` 或 `{mode:"replace",text:"正文"}`，省略保留；仅提交提示词会保留模型、认证和扩展；`api_key` 留空保留、`clear_api_key=true` 清除，两者不能同时使用；拒绝客户端指定目录；运行中先停用，待配置可直接保存并检查 |
+| `GET /agents/{id}/runtime` | 返回 `{runtime,model_options,configuration_issue,directories:{cwd,pi_config_dir,sessions_dir}}`；始终返回 Pi 配置对象，模型选择来自 SQLite；`model_options` 包含模型候选、接口和认证是否已保存，不含密钥；`sessions_dir` 是该 Agent 的历史根目录 |
+| `PATCH /agents/{id}/runtime` | 保存 `{harness:"pi",config:{provider?,model?,thinking_level?,base_url?,api?,api_key?,clear_api_key?,system_prompt?,extensions?}}`；配置原子保存到 `main_session`；`system_prompt` 为非空字符串，UTF-8 上限 1 MiB，省略保留原值；仅提交提示词会保留模型、认证和扩展；`api_key` 留空保留、`clear_api_key=true` 清除，两者不能同时使用；拒绝客户端指定目录；运行中先停用，待配置可直接保存并检查 |
 | `GET /agents/{id}/main-session` | 返回主会话引用、状态、模型名称、队列数量、错误和派发阻塞状态 |
 | `POST /sessions/{id}/abort` | JSON `{}`；中止当前执行，保留进程与 Agent 启用状态 |
 | `GET /sessions/{id}/events` | 可选 `after`、`epoch`；返回 `{epoch,events,truncated}`，以进程 epoch 识别后端重启 |

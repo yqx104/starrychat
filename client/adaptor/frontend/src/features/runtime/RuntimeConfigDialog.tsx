@@ -4,7 +4,7 @@ import type {
   MainSession,
   ProviderOption,
   RuntimeDetails,
-  SystemPromptConfiguration,
+  ThinkingLevel,
   UpdateRuntimeInput,
 } from '../../api/types';
 import { Modal } from '../../components/Modal';
@@ -42,7 +42,7 @@ export function RuntimeConfigDialog({
   const [apiKey, setApiKey] = useState('');
   const [clearKey, setClearKey] = useState(false);
   const [extensions, setExtensions] = useState('');
-  const [promptMode, setPromptMode] = useState<SystemPromptConfiguration['mode']>('default');
+  const [thinkingLevel, setThinkingLevel] = useState<ThinkingLevel>('medium');
   const [promptText, setPromptText] = useState('');
   const [urlEdited, setUrlEdited] = useState(false);
   const [apiEdited, setApiEdited] = useState(false);
@@ -59,8 +59,8 @@ export function RuntimeConfigDialog({
         setProvider(config.provider ?? '');
         setModel(config.model ?? '');
         setExtensions(config.extensions?.join('\n') ?? '');
-        setPromptMode(config.system_prompt.mode);
-        setPromptText(config.system_prompt.text);
+        setThinkingLevel(config.thinking_level);
+        setPromptText(config.system_prompt);
         const preset = defaults(
           value.model_options.find((option) => option.id === config.provider),
           config.model ?? '',
@@ -107,11 +107,9 @@ export function RuntimeConfigDialog({
     setBusy(true);
     setError('');
     try {
-      if (
-        promptMode === 'replace' &&
-        (!promptText.trim() || new TextEncoder().encode(promptText).length > 65536)
-      ) {
-        throw new Error('替换模式需要填写系统提示词，UTF-8 长度不能超过 64 KiB');
+      if (!promptText.trim()) throw new Error('请填写系统提示词，不能为空');
+      if (promptText.includes('\0') || new TextEncoder().encode(promptText).length > 1048576) {
+        throw new Error('系统提示词必须为有效文本，UTF-8 长度不能超过 1 MiB');
       }
       const config: UpdateRuntimeInput['config'] = {
         provider,
@@ -124,7 +122,8 @@ export function RuntimeConfigDialog({
               ...(clearKey ? { clear_api_key: true } : {}),
             }
           : {}),
-        system_prompt: { mode: promptMode, text: promptMode === 'replace' ? promptText : '' },
+        system_prompt: promptText,
+        thinking_level: thinkingLevel,
         extensions: extensions
           .split('\n')
           .map((value) => value.trim())
@@ -142,7 +141,7 @@ export function RuntimeConfigDialog({
 
   return (
     <Modal titleId="runtime-title" title="Pi 运行配置" className="runtime-dialog">
-      <p>模型、认证和系统提示词保存在此 Agent 自己的 pi-config 中。</p>
+      <p>保存此 Agent 的模型、认证和提示词，下次启用时生效。</p>
       <form onSubmit={save} autoComplete="off">
         <fieldset disabled={busy || !data} className="runtime-fields">
           <div className="model-fields">
@@ -255,44 +254,36 @@ export function RuntimeConfigDialog({
               <option value={apiType}>{apiType}</option>
             )}
           </select>
-          <label htmlFor="runtime-prompt-mode">系统提示词</label>
+          <label htmlFor="runtime-thinking">思考强度</label>
           <select
-            id="runtime-prompt-mode"
-            value={promptMode}
-            onChange={(event) =>
-              setPromptMode(event.target.value as SystemPromptConfiguration['mode'])
-            }
+            id="runtime-thinking"
+            value={thinkingLevel}
+            onChange={(event) => setThinkingLevel(event.target.value as ThinkingLevel)}
           >
-            <option value="default">Pi 默认</option>
-            <option value="replace">替换</option>
+            {['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].map((level) => (
+              <option key={level} value={level}>
+                {level}
+              </option>
+            ))}
           </select>
-          {promptMode === 'replace' ? (
-            <>
-              <label htmlFor="runtime-prompt-text">替换提示词正文</label>
-              <textarea
-                id="runtime-prompt-text"
-                className="system-prompt-text"
-                rows={7}
-                required
-                value={promptText}
-                onChange={(event) => setPromptText(event.target.value)}
-                placeholder="填写这个 Agent 的身份、职责和行为要求"
-              />
-              <small className="field-hint">
-                替换 Pi 默认提示词主体；项目指令、Skills 和工作目录仍会追加。工具能力不变。最多 64
-                KiB。
-              </small>
-            </>
-          ) : (
-            <small className="field-hint">
-              使用 Pi 内置系统提示词。保存后移除这个 Agent 的 SYSTEM.md。
-            </small>
-          )}
+          <small className="field-hint">实际强度以所选模型支持的范围为准。</small>
+          <label htmlFor="runtime-prompt-text">系统提示词</label>
+          <textarea
+            id="runtime-prompt-text"
+            className="system-prompt-text"
+            rows={7}
+            value={promptText}
+            onChange={(event) => setPromptText(event.target.value)}
+            placeholder="填写这个 Agent 的身份、职责和行为要求"
+          />
+          <small className="field-hint">
+            必填，保存后替换提示词主体。项目指令、Skills 和工作目录仍会追加。UTF-8 上限 1 MiB。
+          </small>
           <details className="runtime-advanced">
             <summary>目录与扩展</summary>
             <label htmlFor="runtime-cwd">工作目录</label>
             <textarea id="runtime-cwd" rows={2} readOnly value={data?.directories.cwd ?? ''} />
-            <label htmlFor="runtime-directory">Pi 私有配置目录</label>
+            <label htmlFor="runtime-directory">Pi 资源目录</label>
             <textarea
               id="runtime-directory"
               rows={2}

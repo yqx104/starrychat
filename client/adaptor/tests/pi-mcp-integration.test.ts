@@ -82,15 +82,16 @@ test('real Pi loads private MCP configuration, reads IM context, sends a quoted 
     im_base_url: `http://127.0.0.1:${imAddress.port}`, trigger_ws_url: 'ws://127.0.0.1:9' };
   const directories = piDirectories(prepareAgentDirectories(config, agent));
   mkdirSync(directories.pi_config_dir, { recursive: true, mode: 0o700 });
-  writeFileSync(join(directories.pi_config_dir, 'models.json'), JSON.stringify({ providers: { 'local-mcp-test': {
-    baseUrl: `http://127.0.0.1:${modelAddress.port}/v1`, api: 'openai-completions', apiKey: 'private-model-credential',
+  const models = { providers: { 'local-mcp-test': {
+    baseUrl: `http://127.0.0.1:${modelAddress.port}/v1`, api: 'openai-completions',
     models: [{ id: 'local-model', name: 'Local model', reasoning: false, input: ['text'], contextWindow: 128000, maxTokens: 1024,
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }],
-  } } }), { mode: 0o600 });
-  writeFileSync(join(directories.pi_config_dir, 'settings.json'), JSON.stringify({ defaultProvider: 'local-mcp-test', defaultModel: 'local-model',
-    retry: { enabled: false }, compaction: { enabled: false } }));
+  } } };
+  const settings = { defaultProvider: 'local-mcp-test', defaultModel: 'local-model',
+    retry: { enabled: false }, compaction: { enabled: false } };
   store.add({ agent_id: agent, name: 'Pi MCP', username: 'pi-mcp', token: 'private-im-credential', expires_at: Date.now() + 3600000 });
-  store.configure(agent, 'pi', directories.cwd, { pi_config_dir: directories.pi_config_dir });
+  store.configure(agent, 'pi', directories.cwd, { settings: { settings, models, extensions: [] },
+    auth: { 'local-mcp-test': { type: 'api_key', key: 'private-model-credential' } }, systemPrompt: 'Use the available tools and IM MCP to complete the user request.' });
   const mcp = new ImMcp(store, config);
   const sessions = new Sessions(store, config, createHarnesses(config), id => [mcp.connection(id)]);
   const connections = new Connections(store, config);

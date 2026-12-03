@@ -1,13 +1,13 @@
 import { getBuiltinModels, getBuiltinProviders, type BuiltinProvider } from '@earendil-works/pi-ai/providers/all';
-import { assertConfigComplete, readPrivateConfig, writePrivateConfigs } from './files.ts';
+import type { PiSettings } from '../model/types.ts';
 import type { ModelSelection } from './selection.ts';
 import { ConfigurationError } from '../model/errors.ts';
-import { readSystemPrompt, validateSystemPrompt, type SystemPromptConfiguration } from './prompt.ts';
+import { privateConfigValue, validateModelCredentials } from './credentials.ts';
 
 type Json = Record<string, unknown>;
 export interface ModelConfiguration extends ModelSelection {
   base_url?: string; api?: string; api_key?: string; clear_api_key?: boolean;
-  system_prompt?: SystemPromptConfiguration;
+  system_prompt?: string;
 }
 export interface ModelOption { id: string; name: string; api: string; base_url: string; builtin: boolean }
 export interface ProviderOption {
@@ -16,7 +16,7 @@ export interface ProviderOption {
 export const configurableApis = ['openai-completions', 'openai-responses', 'anthropic-messages', 'google-generative-ai'];
 
 function object(value: unknown, file: string): Json {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new ConfigurationError(`请检查 pi-config/${file} 的配置结构`);
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new ConfigurationError(`请检查 ${file} 的配置结构`);
   return value as Json;
 }
 function providerId(value: string) {
@@ -34,13 +34,10 @@ function baseUrl(value: string): string {
 }
 function string(value: unknown, file: string): string {
   if (value === undefined) return '';
-  if (typeof value !== 'string') throw new ConfigurationError(`请检查 pi-config/${file} 的配置结构`);
+  if (typeof value !== 'string') throw new ConfigurationError(`请检查 ${file} 的配置结构`);
   return value;
 }
-function load(directory: string) {
-  assertConfigComplete(directory);
-  const auth = readPrivateConfig(directory, 'auth.json');
-  const models = readPrivateConfig(directory, 'models.json');
+function load(models: Json, auth: Json) {
   const providers = models.providers === undefined ? {} : object(models.providers, 'models.json');
   for (const [id, value] of Object.entries(providers)) {
     providerId(id);
@@ -48,15 +45,16 @@ function load(directory: string) {
     if (provider.models !== undefined && (!Array.isArray(provider.models) || provider.models.some(value => {
       const model = object(value, 'models.json');
       return typeof model.id !== 'string' || !model.id;
-    }))) throw new ConfigurationError('请检查 pi-config/models.json 的 models 数组');
+    }))) throw new ConfigurationError('请检查 models 配置 的 models 数组');
   }
-  for (const value of Object.values(auth)) object(value, 'auth.json');
+  for (const value of Object.values(auth)) object(value, 'auth 配置');
+  validateModelCredentials(models);
   return { auth, models, providers };
 }
 
 // Metadata only: never resolve credentials or copy auth/header values into HTTP responses.
-export function readModelOptions(directory: string): ProviderOption[] {
-  const { auth, providers } = load(directory);
+export function readModelOptions(models: Json, auth: Json): ProviderOption[] {
+  const { providers } = load(models, auth);
   return [...new Set([...getBuiltinProviders(), ...Object.keys(providers), ...Object.keys(auth)])].sort().map(id => {
     providerId(id);
     const provider = (providers[id] ?? {}) as Json;
@@ -78,23 +76,18 @@ export function readModelOptions(directory: string): ProviderOption[] {
   });
 }
 
-export function saveModelConfiguration(directory: string, input: ModelConfiguration) {
-  const promptFiles: Record<string, string | null> = {};
-  if (input.system_prompt !== undefined) {
-    const prompt = validateSystemPrompt(input.system_prompt);
-    readSystemPrompt(directory);
-    promptFiles['SYSTEM.md'] = prompt.mode === 'replace' ? prompt.text : null;
-    // A prompt-only PATCH must leave model selection and credentials untouched.
-    if (!Object.keys(input).some(key => key !== 'system_prompt')) {
-      writePrivateConfigs(directory, promptFiles); return;
-    }
-  }
-  const settings = readPrivateConfig(directory, 'settings.json');
-  const { auth, models, providers } = load(directory);
+export function saveModelConfiguration(config: PiSettings, previousAuth: Json, input: ModelConfiguration): { config: PiSettings; auth: Json } {
+  const settings = structuredClone(config.settings);
+  const { auth, models, providers } = load(structuredClone(config.models), structuredClone(previousAuth));
+  if (input.thinking_level !== undefined) settings.defaultThinkingLevel = input.thinking_level;
+  settings.defaultThinkingLevel ??= 'medium';
+  const result = () => ({ config: { ...config, settings, models }, auth });
+  // Omitted fields retain their values. An explicit blank pair clears model selection.
+  if (input.provider === undefined && input.model === undefined) return result();
   if (!input.provider || !input.model) {
     if (input.base_url || input.api || input.api_key || input.clear_api_key) throw new ConfigurationError('请先填写 Provider 和 Model');
     delete settings.defaultProvider; delete settings.defaultModel;
-    writePrivateConfigs(directory, { 'settings.json': settings, ...promptFiles }); return;
+    return result();
   }
   const id = input.provider; providerId(id);
   if (input.model.length > 256 || /[\x00-\x1f\x7f]/.test(input.model)) throw new ConfigurationError('Model ID 无效');
@@ -128,18 +121,17 @@ export function saveModelConfiguration(directory: string, input: ModelConfigurat
   if (input.clear_api_key && key) throw new ConfigurationError('替换 API Key 和清除 API Key 不能同时操作');
   if (key) {
     if (key.length > 16384 || /[\x00-\x1f\x7f]/.test(key)) throw new ConfigurationError('API Key 格式无效');
-    // The form accepts a literal, never a Pi environment/shell expression.
-    const literal = key.replaceAll('$', () => '$$').replace(/^!/, '$$!');
-    auth[id] = { type: 'api_key', key: literal };
+    // SQLite stores the literal key; the SDK credential store does not evaluate it.
+    auth[id] = { type: 'api_key', key };
   } else if (input.clear_api_key) {
     if (credential?.type === 'api_key') delete auth[id];
   } else if (!credential && typeof provider.apiKey === 'string' && provider.apiKey) {
-    auth[id] = { type: 'api_key', key: provider.apiKey };
+    auth[id] = { type: 'api_key', key: privateConfigValue(provider.apiKey) };
   }
   delete provider.apiKey;
   const hasOverrides = provider.models || provider.baseUrl || provider.headers || provider.compat || provider.modelOverrides || provider.oauth || provider.authHeader !== undefined;
   if (hasOverrides) providers[id] = provider; else delete providers[id];
   models.providers = providers;
   settings.defaultProvider = id; settings.defaultModel = input.model;
-  writePrivateConfigs(directory, { 'auth.json': auth, 'models.json': models, 'settings.json': settings, ...promptFiles });
+  return result();
 }

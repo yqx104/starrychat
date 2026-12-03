@@ -23,11 +23,17 @@ CREATE TABLE inbox (
 );
 CREATE INDEX inbox_agent_id ON inbox(agent_id, id);
 
-CREATE TABLE sessions (
-    session_id TEXT PRIMARY KEY,
+CREATE TABLE main_session (
+    session_id TEXT PRIMARY KEY NOT NULL,
     agent_id TEXT NOT NULL UNIQUE REFERENCES agents(agent_id),
     harness TEXT NOT NULL,
     cwd TEXT NOT NULL,
     config_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(config_json) AND json_type(config_json) = 'object'),
-    native_ref_json TEXT DEFAULT NULL CHECK (native_ref_json IS NULL OR (json_valid(native_ref_json) AND json_type(native_ref_json) = 'object'))
+    auth_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(auth_json) AND json_type(auth_json) = 'object'),
+    -- NULL means not configured, never Pi's default prompt. Limit UTF-8 bytes, not characters.
+    system_prompt TEXT DEFAULT NULL CHECK (system_prompt IS NULL OR
+      (typeof(system_prompt) = 'text' AND length(CAST(system_prompt AS BLOB)) <= 1048576
+       AND length(trim(system_prompt, char(9,10,11,12,13,32))) > 0 AND instr(system_prompt, char(0)) = 0)),
+    native_ref_json TEXT DEFAULT NULL CHECK (native_ref_json IS NULL OR (json_valid(native_ref_json) AND json_type(native_ref_json) = 'object')),
+    updated_at INTEGER NOT NULL
 );

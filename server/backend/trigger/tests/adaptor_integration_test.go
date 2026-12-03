@@ -389,14 +389,10 @@ func TestAdaptorEndToEnd(t *testing.T) {
 		fmt.Fprint(w, "data: {\"id\":\"local\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"local-model\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
 	}))
 	defer modelServer.Close()
-	piConfig := filepath.Join("agents", agentID, "pi-config")
-	writeConfig(filepath.Join(piConfig, "models.json"), map[string]any{"providers": map[string]any{"local-adaptor-test": map[string]any{
-		"baseUrl": modelServer.URL + "/v1", "api": "openai-completions", "apiKey": "local-test-only",
-		"models": []any{map[string]any{"id": "local-model", "contextWindow": 128000, "maxTokens": 1024}},
-	}}})
-	writeConfig(filepath.Join(piConfig, "settings.json"), map[string]any{"retry": map[string]bool{"enabled": false}, "compaction": map[string]bool{"enabled": false}})
 	authJSON(t, clientURL, "PATCH", "/agents/"+agentID+"/runtime", "", map[string]any{
-		"harness": "pi", "config": map[string]string{"provider": "local-adaptor-test", "model": "local-model"},
+		"harness": "pi", "config": map[string]string{"provider": "local-adaptor-test", "model": "local-model",
+			"base_url": modelServer.URL + "/v1", "api": "openai-completions", "api_key": "local-test-only",
+			"system_prompt": "You are a helpful assistant. Use the available tools to handle requests."},
 	}, 200)
 	mainSession := func() map[string]any {
 		return authJSON(t, clientURL, "GET", "/agents/"+agentID+"/main-session", "", nil, 200)

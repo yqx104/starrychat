@@ -9,10 +9,9 @@ import { parseNativeRef } from './session/history.ts';
 export const defaultPiCliPath = fileURLToPath(new URL('../dist/session/rpc-entry.js', import.meta.url));
 
 function validateSession(config: OpenConfig) {
-  const settings = piSettings(config.settings);
+  piSettings(config.settings);
   const ref = parseNativeRef(config.nativeRef);
-  if (settings.pi_config_dir !== piDirectories(config).pi_config_dir ||
-      ref?.session_file && dirname(ref.session_file) !== config.sessionDir) {
+  if (ref?.session_file && dirname(ref.session_file) !== config.sessionDir) {
     throw new Error('Pi 目录与 agent_root 不一致，请停服并迁移现有目录和数据库路径');
   }
 }
@@ -33,7 +32,8 @@ export function createPiHarness(options: { cliPath?: string } = {}): Harness {
       }
       return new PiSession({ cliPath: options.cliPath ?? defaultPiCliPath,
         cwd: config.cwd, sessionDir: config.sessionDir,
-        settings: { ...piSettings(config.settings), pi_config_dir: piDirectories(config).pi_config_dir },
+        settings: piSettings(config.settings), agentDir: piDirectories(config).pi_config_dir,
+        systemPrompt: config.systemPrompt, credentials: config.credentials,
         nativeRef: ref, allowCreate: config.allowCreate, mcpServers: config.mcpServers });
     },
   };

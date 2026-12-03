@@ -1,17 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { APIError } from '../model/errors.ts';
-import { ConfigurationError, errorMessage, type Harness, type OpenConfig, type Session, type SessionEvent, type SessionState, type McpConnection } from '@starrychat/adaptor-contracts';
+import { ConfigurationError, errorMessage, type CredentialConnection, type StoredConfiguration, type Harness, type OpenConfig, type Session, type SessionEvent, type SessionState, type McpConnection } from '@starrychat/adaptor-contracts';
 import type { Config } from '../config/config.ts';
 import { Store } from '../repository/store.ts';
 import type { SessionRecord } from '../model/types.ts';
 import { createHarnesses } from '../clients/harnesses.ts';
 import { formatInput } from './input.ts';
 import { agentDirectories, prepareAgentDirectories } from './directories.ts';
+import { Credentials } from './credentials.ts';
 
 export interface Runtime {
   session: Session | null; record: SessionRecord; ready: boolean; status: string;
-  error: string | null; state?: SessionState;
+  error: string | null; state?: SessionState; credentials?: CredentialConnection;
 }
 export interface DisplayEvent extends SessionEvent { id: number; at: number }
 
@@ -26,12 +27,14 @@ export class Sessions {
   private droppedThrough = new Map<string, number>();
   private sequence = 0;
   private closed = false;
+  private credentials: Credentials;
   onReady: (agentId: string) => void = () => {};
   readonly eventEpoch = randomUUID();
 
   constructor(store: Store, config: Config, harnesses: readonly Harness[] = createHarnesses(config),
     mcpServers: (agentId: string) => McpConnection[] = () => []) {
     this.store = store; this.config = config; this.harnesses = harnesses; this.mcpServers = mcpServers;
+    this.credentials = new Credentials(store);
   }
 
   private requireAgent(agentId: string) {
@@ -56,7 +59,8 @@ export class Sessions {
     const directories = agentDirectories(this.config, record.agent_id);
     if (record.cwd !== directories.cwd) throw new Error('工作目录与 agent_root 不一致，请停服并迁移现有目录和数据库路径');
     return { root: directories.root, cwd: record.cwd, sessionDir: join(directories.sessions_dir, record.session_id),
-      settings: JSON.parse(record.config_json), nativeRef: record.native_ref_json ? JSON.parse(record.native_ref_json) : null,
+      settings: JSON.parse(record.config_json), systemPrompt: this.store.configuration(record.agent_id).systemPrompt,
+      nativeRef: record.native_ref_json ? JSON.parse(record.native_ref_json) : null,
       allowCreate: !this.store.hasHistory(record.agent_id) };
   }
 
@@ -69,7 +73,7 @@ export class Sessions {
     const record = this.store.session(agentId);
     const directories = agentDirectories(this.config, agentId);
     const harness = this.harness(record?.harness);
-    const { config, ...details } = harness.readConfig(directories, record ? JSON.parse(record.config_json) : null);
+    const { config, ...details } = harness.readConfig(directories, this.store.configuration(agentId));
     return { ...details, runtime: { harness: harness.id, config } };
   }
 
@@ -106,8 +110,8 @@ export class Sessions {
       if (!editable()) throw new APIError(409, 'AGENT_ENABLED', 'Agent 已重新启用，请先停用');
     }
     const directories = prepareAgentDirectories(this.config, agentId);
-    let settings: unknown;
-    try { settings = harness.saveConfig(directories, input.config ?? {}, existing ? JSON.parse(existing.config_json) : null); }
+    let settings: StoredConfiguration;
+    try { settings = harness.saveConfig(directories, input.config ?? {}, this.store.configuration(agentId)); }
     catch (error) { throw new APIError(400, 'INVALID_CONFIG', errorMessage(error)); }
     this.store.configure(agentId, harness.id, directories.cwd, settings);
     await this.reconcileNow(agentId);
@@ -170,7 +174,7 @@ export class Sessions {
   private async stop(runtime: Runtime) {
     const unconfigured = runtime.status === 'unconfigured';
     runtime.ready = false; runtime.status = 'stopping';
-    try { await runtime.session?.close(); }
+    try { await this.credentials.revoke(runtime.credentials); await runtime.session?.close(); }
     finally {
       if (!unconfigured) await this.recover(runtime, '运行实例已关闭，未能确认输入已持久化；请核对后处理');
       runtime.status = 'disabled';
@@ -193,7 +197,8 @@ export class Sessions {
         const harness = this.harness(record.harness);
         const config = this.sessionConfig(record);
         harness.validateSession(config);
-        const session = harness.createSession({ ...config, mcpServers: this.mcpServers(agentId) });
+        runtime.credentials = await this.credentials.issue(agentId);
+        const session = harness.createSession({ ...config, credentials: runtime.credentials, mcpServers: this.mcpServers(agentId) });
         runtime.session = session;
         const saveReference = (ref: unknown) => {
           this.store.nativeRef(record.session_id, ref);
@@ -220,6 +225,7 @@ export class Sessions {
         runtime.state = state; runtime.ready = true; runtime.status = state.status;
         this.onReady(agentId);
       } catch (error) {
+        await this.credentials.revoke(runtime.credentials);
         await runtime.session?.close().catch(() => {});
         const unconfigured = error instanceof ConfigurationError;
         if (!unconfigured) await this.recover(runtime, '会话启动失败，原输入保留待恢复');
@@ -258,8 +264,11 @@ export class Sessions {
     this.closed = true;
     for (const runtime of this.runtimes.values()) runtime.ready = false;
     // Cancel startup RPC waits too; do not wait 30 seconds for a broken process before closing it.
-    await Promise.allSettled([...this.runtimes.values()].map(runtime => runtime.session?.close()));
+    await Promise.allSettled([...this.runtimes.values()].map(async runtime => {
+      await this.credentials.revoke(runtime.credentials); await runtime.session?.close();
+    }));
     await Promise.allSettled(this.operations.values());
     await Promise.allSettled([...this.runtimes.values()].map(runtime => this.stop(runtime)));
+    await this.credentials.close();
   }
 }

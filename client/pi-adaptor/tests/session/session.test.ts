@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test, type TestContext } from 'node:test';
 import { InputError, type SessionEvent } from '@starrychat/adaptor-contracts';
-import { PiSession, createPiHarness, writeModelSelection, type OpenConfig } from '../../src/index.ts';
+import { PiSession, createPiHarness, type OpenConfig } from '../../src/index.ts';
 
 const cliPath = fileURLToPath(new URL('../fixtures/rpc.mjs', import.meta.url));
 const resources = new Map<string, PiSession[]>();
@@ -24,8 +24,9 @@ function fixture(t: TestContext, settings = {}): OpenConfig {
     resources.delete(cwd); rmSync(cwd, { recursive: true, force: true });
   });
   writeFileSync(join(cwd, 'fixture.json'), JSON.stringify(settings));
-  writeModelSelection(join(cwd, 'config'), { provider: 'fixture', model: 'fixture' });
-  return { cliPath, cwd, sessionDir: join(cwd, 'sessions'), settings: { pi_config_dir: join(cwd, 'config') },
+  return { cliPath, cwd, sessionDir: join(cwd, 'sessions'), agentDir: join(cwd, 'config'),
+    settings: { settings: { defaultProvider: 'fixture', defaultModel: 'fixture' }, models: {}, extensions: [] },
+    systemPrompt: 'fixture prompt', credentials: { url: 'http://127.0.0.1:9/credentials', token: 'fixture' },
     nativeRef: { session_id: randomUUID(), session_file: null }, allowCreate: true };
 }
 function commands(config: OpenConfig): any[] { return readFileSync(join(config.cwd, 'commands.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line)); }
@@ -33,7 +34,7 @@ function commands(config: OpenConfig): any[] { return readFileSync(join(config.c
 test('Pi harness owns native identity, preserves existing references and refuses invalid restoration', async t => {
   const { cwd } = fixture(t);
   const harness = createPiHarness({ cliPath });
-  const config = { root: cwd, cwd, sessionDir: join(cwd, 'sessions'), settings: { pi_config_dir: join(cwd, 'pi-config') },
+  const config = { root: cwd, cwd, sessionDir: join(cwd, 'sessions'), settings: {}, systemPrompt: 'fixture prompt',
     nativeRef: null, allowCreate: true };
   const first = harness.createSession(config);
   const ref = first.nativeRef as { session_id: string; session_file: string | null };
@@ -44,7 +45,6 @@ test('Pi harness owns native identity, preserves existing references and refuses
   assert.throws(() => harness.createSession({ ...config, allowCreate: false }), /缺少 Pi 会话引用/);
   assert.throws(() => harness.createSession({ ...config, nativeRef: { thread: 'not-a-pi-reference' } }), /会话引用无效/);
   assert.throws(() => harness.createSession({ ...config, nativeRef: { ...legacyRef, session_file: join(cwd, 'outside.jsonl') } }), /迁移/);
-  assert.throws(() => harness.createSession({ ...config, settings: { pi_config_dir: join(cwd, 'other-config') } }), /迁移/);
   await first.close(); await restored.close();
 });
 

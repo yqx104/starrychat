@@ -32,5 +32,5 @@ export interface InboxRow {
 }
 export interface SessionRecord {
   session_id: string; agent_id: string; harness: string; cwd: string;
-  config_json: string; native_ref_json: string | null;
+  config_json: string; native_ref_json: string | null; updated_at: number;
 }

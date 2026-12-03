@@ -1,12 +1,12 @@
-import { mkdirSync, statSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import { PiRpc, RpcProcessError } from './rpc.ts';
 import { displayEvent } from './events.ts';
 import { ConfigurationError, InputError, errorMessage } from '../model/errors.ts';
 import type { Input, Receipt, Session, SessionEvent } from '@starrychat/adaptor-contracts';
 import type { NativeRef, OpenConfig, PiSessionState } from '../model/types.ts';
 import { readModelSelection } from '../config/selection.ts';
-import { readPrivateConfig } from '../config/files.ts';
-import { readSystemPrompt } from '../config/prompt.ts';
+import { validateSystemPrompt } from '../config/prompt.ts';
 import { configureMcp } from '../config/mcp.ts';
 import { isolatedEnvironment } from './environment.ts';
 import { locateSessionFile, validateSessionFile, readPersistedInputs } from './history.ts';
@@ -21,6 +21,7 @@ export class PiSession implements Session {
   private closed = false;
   private unsettled = false;
   private ref: NativeRef;
+  private runtimeDir?: string;
 
   constructor(config: OpenConfig) { this.config = config; this.ref = { ...config.nativeRef }; }
 
@@ -36,23 +37,25 @@ export class PiSession implements Session {
 
   async open(): Promise<PiSessionState> {
     if (this.rpc || this.closed) throw new Error('会话实例不能重复打开');
-    const selection = readModelSelection(this.config.settings.pi_config_dir);
-    if (!selection.provider || !selection.model) throw new ConfigurationError('请在运行配置中选择 Provider 和 Model（保存到 pi-config/settings.json）');
-    readPrivateConfig(this.config.settings.pi_config_dir, 'auth.json');
-    readPrivateConfig(this.config.settings.pi_config_dir, 'models.json');
-    readSystemPrompt(this.config.settings.pi_config_dir);
+    const selection = readModelSelection(this.config.settings.settings as Record<string, unknown>);
+    if (!selection.provider || !selection.model) throw new ConfigurationError('请在运行配置中选择 Provider 和 Model');
+    const systemPrompt = validateSystemPrompt(this.config.systemPrompt);
+    if (!this.config.credentials) throw new ConfigurationError('缺少 Adaptor 凭据服务');
     if (!statSync(this.config.cliPath).isFile()) throw new Error('Pi RPC 入口不存在，请先构建 Pi');
     if (!statSync(this.config.cwd).isDirectory()) throw new Error('Pi 工作目录不存在');
     this.locate();
-    mkdirSync(this.config.settings.pi_config_dir, { recursive: true, mode: 0o700 });
-    configureMcp(this.config.settings.pi_config_dir, this.config.cwd, this.config.mcpServers ?? []);
+    mkdirSync(this.config.agentDir, { recursive: true, mode: 0o700 });
+    configureMcp(this.config.agentDir, this.config.cwd, this.config.mcpServers ?? []);
     if (this.closed) throw new Error('Pi 会话已关闭');
     const settings = this.config.settings;
+    mkdirSync(this.config.sessionDir, { recursive: true, mode: 0o700 });
+    this.runtimeDir = mkdtempSync(join(this.config.sessionDir, '.runtime-'));
     const args = ['--session-dir', this.config.sessionDir,
       ...(this.ref.session_file ? ['--session', this.ref.session_file] : ['--session-id', this.ref.session_id]),
       ...(settings.extensions ?? []).flatMap(path => ['--extension', path])];
     this.rpc = new PiRpc({ cliPath: this.config.cliPath, cwd: this.config.cwd,
-      env: isolatedEnvironment(settings.pi_config_dir), args });
+      env: isolatedEnvironment(this.config.agentDir), args,
+      bootstrap: { config: settings, systemPrompt, credentials: this.config.credentials, runtimeDir: this.runtimeDir } });
     this.rpc.onEvent(event => {
       if (this.closed) return;
       if (event.type === 'agent_start') this.unsettled = true;
@@ -67,11 +70,11 @@ export class PiSession implements Session {
       await this.rpc.start();
       const available = await this.rpc.getAvailableModels();
       if (!available.some(model => model.provider === selection.provider && model.id === selection.model)) {
-        throw new ConfigurationError('所选模型不可用，请检查此 Agent 的 pi-config/models.json 和 auth.json，配置模型及认证');
+        throw new ConfigurationError('所选模型不可用，请检查此 Agent 的模型及认证配置');
       }
       const state = await this.getState();
       if (state.model?.provider !== selection.provider || state.model.id !== selection.model) {
-        throw new ConfigurationError('Pi 未加载指定模型，请检查此 Agent 的 pi-config 配置');
+        throw new ConfigurationError('Pi 未加载指定模型，请检查此 Agent 的运行配置');
       }
       this.timer = setInterval(() => {
         if (!this.checking) void this.getState().catch(error => this.emit({ type: 'error', phase: 'probe', fatal: true, text: errorMessage(error) }));
@@ -81,7 +84,7 @@ export class PiSession implements Session {
     } catch (error) {
       await this.close();
       if (error instanceof RpcProcessError && error.code === 78) {
-        throw new ConfigurationError('所选模型或私有认证不可用，请检查此 Agent 的 pi-config 配置');
+        throw new ConfigurationError('所选模型或私有认证不可用，请检查此 Agent 的运行配置');
       }
       throw error;
     }
@@ -96,7 +99,8 @@ export class PiSession implements Session {
       this.ref.session_file = validateSessionFile(this.ref, state.sessionFile);
       const view: PiSessionState = { nativeRef: this.nativeRef,
         status: state.isCompacting ? 'compacting' : state.isStreaming || this.unsettled || state.pendingMessageCount > 0 ? 'busy' : 'idle',
-        pending: state.pendingMessageCount, model: state.model ? { provider: state.model.provider, id: state.model.id } : null };
+        pending: state.pendingMessageCount, model: state.model ? { provider: state.model.provider, id: state.model.id } : null,
+        thinkingLevel: state.thinkingLevel };
       this.emit({ type: 'state', state: view });
       return view;
     }).finally(() => { this.checking = undefined; });
@@ -136,7 +140,11 @@ export class PiSession implements Session {
       let timer: NodeJS.Timeout | undefined;
       try {
         await Promise.race([this.rpc.abort().catch(() => {}), new Promise<void>(resolve => { timer = setTimeout(resolve, 3000); })]);
-      } finally { clearTimeout(timer); await this.rpc.stop(); }
+      } finally {
+        clearTimeout(timer);
+        try { await this.rpc.stop(); }
+        finally { if (this.runtimeDir) rmSync(this.runtimeDir, { recursive: true, force: true }); }
+      }
     })();
     return this.closing;
   }

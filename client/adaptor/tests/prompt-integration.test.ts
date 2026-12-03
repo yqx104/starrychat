@@ -21,7 +21,7 @@ async function until(condition: () => boolean, description: string) {
   assert.fail(description);
 }
 
-test('HTTP prompt modes reach two real Pi instances and survive default changes and restart without losing history', { timeout: 30000 }, async t => {
+test('SQLite prompts replace the base prompt in real Pi, survive edits/restart, and never fall back to defaults', { timeout: 30000 }, async t => {
   const directory = mkdtempSync(join(tmpdir(), 'adaptor-prompts-'));
   const path = join(directory, 'db.sqlite');
   const db = new DatabaseSync(path); db.exec(readFileSync(new URL('../sql/schema.sql', import.meta.url), 'utf8')); db.close();
@@ -40,7 +40,7 @@ test('HTTP prompt modes reach two real Pi instances and survive default changes 
   const address = model.address(); assert(address && typeof address === 'object');
   let sessions = new Sessions(store, config);
   const connections = new Connections(store, config);
-  const http = createApp(config, new Agents(store, config, connections, sessions), sessions, () => store.ping());
+  const http = createApp(config, new Agents(store, config, connections, sessions), sessions, () => store.checkHealth());
   http.listen(0, '127.0.0.1'); await once(http, 'listening');
   const httpAddress = http.address(); assert(httpAddress && typeof httpAddress === 'object');
   t.after(async () => {
@@ -63,21 +63,26 @@ test('HTTP prompt modes reach two real Pi instances and survive default changes 
     store.enable(id, false);
     const dirs = piDirectories(prepareAgentDirectories(config, id));
     mkdirSync(dirs.pi_config_dir, { recursive: true, mode: 0o700 });
-    assert.equal((await runtime(id)).runtime.config.system_prompt.mode, 'default');
+    assert.equal((await runtime(id)).runtime.config.system_prompt, '');
     mkdirSync(join(dirs.cwd, '.pi'));
     writeFileSync(join(dirs.cwd, '.pi', 'SYSTEM.md'), 'UNWANTED_WORKSPACE_PROMPT');
     writeFileSync(join(dirs.cwd, '.pi', 'APPEND_SYSTEM.md'), 'UNWANTED_WORKSPACE_APPEND');
     writeFileSync(join(dirs.pi_config_dir, 'APPEND_SYSTEM.md'), 'UNWANTED_PRIVATE_APPEND');
     writeFileSync(join(dirs.pi_config_dir, 'AGENTS.md'), `CONTEXT_FOR_${id}`);
     await runtime(id, { provider: 'local-only', model: 'local-model', base_url: `http://127.0.0.1:${address.port}/v1`,
-      api: 'openai-completions', api_key: 'test-key', extensions: [extension], system_prompt: { mode: 'replace', text: prompts[id] } });
-    assert.deepEqual((await runtime(id)).runtime.config.system_prompt, { mode: 'replace', text: prompts[id] });
+      api: 'openai-completions', api_key: 'test-key', extensions: [extension], system_prompt: prompts[id], thinking_level: 'high' });
+    assert.equal((await runtime(id)).runtime.config.system_prompt, prompts[id]);
+    const stored = store.configuration(id);
+    (stored.settings as any).models.providers['local-only'].models[0].reasoning = true;
+    (stored.settings as any).models.providers['local-only'].models.push({ id: 'next-model', reasoning: true });
+    store.configure(id, 'pi', dirs.cwd, stored);
     store.enable(id, true); await sessions.reconcile(id);
+    assert.equal(sessions.current(id)?.state?.thinkingLevel, 'high');
   }
   const send = async (id: string) => {
     const count = requests.length;
     assert.equal(sessions.view(id).status, 'idle');
-    await sessions.current(id)!.session.sendInput({ id: String(count + 1), text: `input ${count + 1}` });
+    await sessions.current(id)!.session.sendInput({ id: count + 1, text: `input ${count + 1}` });
     await until(() => requests.length === count + 1 && sessions.view(id).status === 'idle', 'model request must settle');
     return requests[count];
   };
@@ -93,33 +98,38 @@ test('HTTP prompt modes reach two real Pi instances and survive default changes 
   }
   const before = store.session('a')!;
   assert(existsSync(JSON.parse(before.native_ref_json!).session_file));
-  const aDir = join(config.agent_root, 'a', 'pi-config');
-  const files = Object.fromEntries(['auth.json', 'models.json', 'settings.json'].map(name => [name, readFileSync(join(aDir, name), 'utf8')]));
-  await runtime('a', { system_prompt: { mode: 'default', text: '' } }, 409);
+  const saved = store.configuration('a');
+  await runtime('a', { system_prompt: 'changed' }, 409);
   store.enable('a', false); await sessions.reconcile('a');
-  await runtime('a', { system_prompt: { mode: 'append', text: 'unsupported' } }, 400);
-  await runtime('a', { system_prompt: { mode: 'replace', text: '  ' } }, 400);
-  await runtime('a', { system_prompt: { mode: 'default', text: '' } });
-  assert(!existsSync(join(aDir, 'SYSTEM.md')));
-  assert.deepEqual((await runtime('a')).runtime.config.system_prompt, { mode: 'default', text: '' });
+  for (const invalid of [{ mode: 'default', text: '' }, '', '  ', 'x'.repeat(1048577)]) {
+    await runtime('a', { system_prompt: invalid }, 400);
+  }
+  assert.deepEqual(store.configuration('a'), saved, 'rejected edits are atomic');
+  await runtime('a', { system_prompt: 'REPLACED_A', thinking_level: 'low' });
+  assert.equal((await runtime('a')).runtime.config.system_prompt, 'REPLACED_A');
+  assert.deepEqual(store.configuration('a').auth, saved.auth);
   assert.deepEqual(JSON.parse(store.session('a')!.config_json).extensions, [extension]);
-  for (const [name, body] of Object.entries(files)) assert.equal(readFileSync(join(aDir, name), 'utf8'), body);
-  await runtime('a', { provider: '', model: '', system_prompt: { mode: 'replace', text: prompts.a } });
-  assert.equal((await runtime('a')).runtime.config.provider, undefined, 'explicit blank selection still clears the model');
-  assert.equal(JSON.parse(readFileSync(join(aDir, 'auth.json'), 'utf8'))['local-only'].key, 'test-key');
-  await runtime('a', { provider: 'local-only', model: 'local-model', system_prompt: { mode: 'default', text: '' } });
+  assert.equal(JSON.parse(store.session('a')!.config_json).settings.defaultThinkingLevel, 'low');
+  await runtime('a', { provider: '', model: '', system_prompt: prompts.a });
+  assert.equal((await runtime('a')).runtime.config.provider, undefined);
+  assert.equal((store.auth('a')['local-only'] as any).key, 'test-key');
+  await runtime('a', { provider: 'local-only', model: 'next-model', system_prompt: 'REPLACED_A' });
   store.enable('a', true); await sessions.reconcile('a');
-  const defaultRequest = await send('a');
-  assert.match(system(defaultRequest), /^You are a coding assistant running inside pi/);
-  assert(!system(defaultRequest).includes('PROMPT_ONLY_'));
-  assert(!system(defaultRequest).includes('UNWANTED_'));
+  assert.equal(sessions.current('a')?.state?.thinkingLevel, 'low', 'saved thinking overrides restored history');
+  const replacementRequest = await send('a');
+  assert.equal(replacementRequest.model, 'next-model', 'saved model overrides restored history');
+  assert(system(replacementRequest).startsWith('REPLACED_A'));
+  assert(!system(replacementRequest).includes('You are a coding assistant running inside pi'));
+  assert(!system(replacementRequest).includes('UNWANTED_'));
   assert.equal(store.session('a')!.session_id, before.session_id);
   assert.equal(store.session('a')!.native_ref_json, before.native_ref_json);
-  assert(defaultRequest.messages.filter((m: any) => m.role === 'user').length >= 2, 'old conversation is retained');
+  assert(replacementRequest.messages.filter((m: any) => m.role === 'user').length >= 2, 'old conversation is retained');
   await sessions.close(); sessions = new Sessions(store, config);
   await Promise.all(['a', 'b'].map(id => sessions.reconcile(id)));
+  assert.equal(sessions.current('a')?.state?.model?.id, 'next-model');
+  assert.equal(sessions.current('a')?.state?.thinkingLevel, 'low');
   assert.equal(requests.length, 3, 'restart must not replay messages');
-  assert.match(system(await send('a')), /^You are a coding assistant running inside pi/);
+  assert(system(await send('a')).startsWith('REPLACED_A'));
   assert(system(await send('b')).includes(prompts.b));
   assert.equal(store.session('a')!.native_ref_json, before.native_ref_json);
 });
