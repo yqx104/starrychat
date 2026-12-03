@@ -71,7 +71,7 @@ describe('chat flows', () => {
     const user = userEvent.setup();
     render(<App />);
     expect(await screen.findByText('需要引用的原文')).toBeTruthy();
-    expect(screen.getByText(`引用的消息 #${testID(2)} 尚未加载`)).toBeTruthy();
+    expect(screen.getByText('引用的消息尚未加载')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: `引用消息 ${testID(5)}` }));
     await user.click(screen.getByRole('button', { name: '取消引用' }));
     await user.click(screen.getByRole('button', { name: `引用消息 ${testID(5)}` }));

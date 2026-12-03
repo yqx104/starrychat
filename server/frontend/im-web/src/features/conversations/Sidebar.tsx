@@ -1,4 +1,3 @@
-import { useEffect, useState } from 'react';
 import type { Conversation, Participant } from '../../api/types';
 import { Avatar } from '../../components/Avatar';
 import { Icon } from '../../components/Icon';
@@ -44,241 +43,146 @@ export function Sidebar({
   busyConversation: string | null;
   conversationError: string;
 }) {
-  const [search, setSearch] = useState('');
-  useEffect(() => {
-    setSearch('');
-  }, [section]);
-  const agents = participants.filter((p) => p.kind === 'agent');
-  const matches = (text: string) =>
-    text.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase());
-  const currentMembers = (id: string) =>
-    membersByConversation[id]?.map(
+  const navItems = [
+    { id: 'chats', label: '对话', aria: '对话' },
+    { id: 'contacts', label: '通讯录', aria: '通讯录' },
+    { id: 'groups', label: '群聊', aria: '群聊' },
+  ] as const;
+  const agents = participants.filter((person) => person.kind === 'agent');
+  const chats = [...conversations]
+    .filter((chat) => (section === 'groups' ? chat.kind === 'group' : !chat.hidden))
+    .sort(
+      (a, b) => b.created_at - a.created_at || b.conversation_id.localeCompare(a.conversation_id),
+    );
+  const membersOf = (chat: Conversation) =>
+    membersByConversation[chat.conversation_id]?.map(
       (member) =>
         participants.find((person) => person.participant_id === member.participant_id) ?? member,
     );
-  const visibleConversations = [...conversations]
-    .sort(
-      (a, b) => b.created_at - a.created_at || b.conversation_id.localeCompare(a.conversation_id),
-    )
-    .filter(
-      (c) =>
-        (section === 'groups' ? c.kind === 'group' : !c.hidden) &&
-        matches(conversationName(c, currentMembers(c.conversation_id))),
-    );
-  const visibleAgents = agents.filter((p) => matches(p.name));
-  const heading = section === 'chats' ? '消息' : section === 'groups' ? '群聊' : '通讯录';
-  const searchLabel =
-    section === 'chats' ? '搜索会话' : section === 'groups' ? '搜索群聊' : '搜索 Agent';
+  const busy = busyAgent !== null || busyConversation !== null;
+  const error = section === 'contacts' ? contactError : conversationError;
   return (
-    <>
-      <nav className="rail" aria-label="主导航">
-        <div className="brand-mark" aria-label="starrychat">
-          s<span>·</span>
-        </div>
-        <div className="rail-nav">
+    <div className="navigation">
+      <header className="navigation-brand">
+        <img src="/favicon.svg" alt="" />
+        <span>Starrychat</span>
+        {user.kind === 'human' && (
           <button
-            className={`rail-button ${section === 'chats' ? 'is-active' : ''}`}
-            onClick={() => {
-              setSection('chats');
-              setSearch('');
-            }}
-            aria-label="消息"
-            aria-current={section === 'chats' ? 'page' : undefined}
+            className="icon-button navigation-action"
+            onClick={section === 'contacts' ? onManageAgents : onCreate}
+            aria-label={section === 'contacts' ? '管理我的 Agent' : '创建群聊'}
+            data-tooltip={section === 'contacts' ? '管理我的 Agent' : '创建群聊'}
           >
-            <Icon name="chat" />
-            <span>消息</span>
-          </button>
-          <button
-            className={`rail-button ${section === 'contacts' ? 'is-active' : ''}`}
-            onClick={() => {
-              setSection('contacts');
-              setSearch('');
-            }}
-            aria-label="通讯录"
-            aria-current={section === 'contacts' ? 'page' : undefined}
-          >
-            <Icon name="users" />
-            <span>通讯录</span>
-          </button>
-          <button
-            className={`rail-button ${section === 'groups' ? 'is-active' : ''}`}
-            onClick={() => {
-              setSection('groups');
-              setSearch('');
-            }}
-            aria-label="群聊"
-            aria-current={section === 'groups' ? 'page' : undefined}
-          >
-            <Icon name="group" />
-            <span>群聊</span>
-          </button>
-        </div>
-        <div className="rail-bottom">
-          <div title={user.name}>
-            <Avatar name={user.name} id={user.participant_id} size="small" />
-          </div>
-          <button className="rail-logout" onClick={onLogout} aria-label="退出登录" title="退出登录">
-            <Icon name="logout" />
-          </button>
-        </div>
-      </nav>
-      <aside
-        className="sidebar"
-        aria-label={section === 'chats' ? '会话列表' : section === 'groups' ? '群聊列表' : '通讯录'}
-      >
-        <div className="sidebar-top">
-          <div>
-            <div className="eyebrow">
-              WORKSPACE <span> / </span> starrychat
-            </div>
-            <h1>{heading}</h1>
-            <p>
-              {section === 'chats'
-                ? '与团队保持同步'
-                : section === 'groups'
-                  ? '管理和打开你创建的群'
-                  : '找到你的 Agent 伙伴'}
-            </p>
-          </div>
-          {section !== 'contacts' && user.kind === 'human' && (
-            <button
-              className="square-button"
-              onClick={onCreate}
-              aria-label="创建群聊"
-              title="创建群聊"
-            >
-              <Icon name="plus" />
-            </button>
-          )}
-        </div>
-        <label className="search-box">
-          <Icon name="search" />
-          <input
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder={searchLabel}
-            aria-label={searchLabel}
-          />
-        </label>
-        {section === 'contacts' && user.kind === 'human' && (
-          <button className="manage-agent-entry" onClick={onManageAgents}>
-            <Icon name="settings" />
-            <span>管理我的 Agent</span>
-            <span aria-hidden="true">›</span>
+            <Icon name={section === 'contacts' ? 'settings' : 'plus'} />
           </button>
         )}
-        <div className="list-label">
-          <span>
-            {section === 'chats'
-              ? '聊天列表'
-              : section === 'groups'
-                ? '我创建的群'
-                : '已注册的 Agent'}
-          </span>
-          <span>{section === 'contacts' ? visibleAgents.length : visibleConversations.length}</span>
-        </div>
-        <div className="sidebar-list">
-          {section !== 'contacts'
-            ? visibleConversations.map((conversation) => {
-                const name = conversationName(
-                  conversation,
-                  currentMembers(conversation.conversation_id),
-                );
+      </header>
+      <nav className="navigation-tabs" aria-label="主导航">
+        <span
+          className="navigation-indicator"
+          style={{
+            transform: `translateX(${navItems.findIndex((item) => item.id === section) * 100}%)`,
+          }}
+        />
+        {navItems.map((item) => (
+          <button
+            key={item.id}
+            className={section === item.id ? 'is-active' : ''}
+            onClick={() => setSection(item.id)}
+            aria-label={item.aria}
+            aria-current={section === item.id ? 'page' : undefined}
+          >
+            {item.label}
+          </button>
+        ))}
+      </nav>
+      <aside
+        aria-label={section === 'chats' ? '会话列表' : section === 'groups' ? '群聊列表' : '通讯录'}
+        className="conversation-directory"
+      >
+        <div className="conversation-list" key={section}>
+          {section === 'contacts'
+            ? agents.map((agent) => (
+                <button
+                  key={agent.participant_id}
+                  className="conversation-entry contact-entry"
+                  onClick={() => onOpenDirect(agent)}
+                  disabled={busy}
+                  aria-label={`${agent.name} · 点击发起对话`}
+                >
+                  <Avatar name={agent.name} id={agent.participant_id} />
+                  <span className="conversation-label">{agent.name}</span>
+                  {busyAgent === agent.participant_id && <span className="button-spinner" />}
+                </button>
+              ))
+            : chats.map((chat) => {
+                const members = membersOf(chat);
+                const name = conversationName(chat, members);
+                const avatarId =
+                  chat.kind === 'direct'
+                    ? (members?.find((member) => member.kind === 'agent')?.participant_id ??
+                      chat.conversation_id)
+                    : chat.conversation_id;
                 return (
                   <div
-                    key={conversation.conversation_id}
-                    className={section === 'chats' ? 'conversation-row' : undefined}
+                    className={`conversation-row ${selectedId === chat.conversation_id ? 'is-selected' : ''}`}
+                    key={chat.conversation_id}
                   >
                     <button
-                      className={`conversation-item ${selectedId === conversation.conversation_id ? 'is-selected' : ''}`}
+                      className="conversation-entry"
                       onClick={() =>
-                        section === 'groups'
-                          ? onOpenGroup(conversation)
-                          : onSelect(conversation.conversation_id)
+                        section === 'groups' ? onOpenGroup(chat) : onSelect(chat.conversation_id)
                       }
-                      disabled={busyConversation !== null}
-                      aria-current={
-                        selectedId === conversation.conversation_id ? 'true' : undefined
-                      }
+                      aria-label={`${name} · ${chat.kind === 'group' ? '群聊' : '单聊'}`}
+                      aria-current={selectedId === chat.conversation_id ? 'true' : undefined}
+                      disabled={busy}
                     >
-                      <Avatar
-                        name={name}
-                        id={conversation.conversation_id}
-                        group={conversation.kind === 'group'}
-                      />
-                      <span className="conversation-copy">
-                        <strong>{name}</strong>
-                        <span>
-                          {conversation.kind === 'group' ? '群聊' : '单聊'}
-                          {conversation.dissolved_at !== null
-                            ? ' · 已解散'
-                            : ` · #${conversation.conversation_id}`}
-                        </span>
-                      </span>
-                      <span className="item-arrow">›</span>
+                      <Avatar name={name} id={avatarId} group={chat.kind === 'group'} />
+                      <span className="conversation-label">{name}</span>
+                      {chat.dissolved_at !== null && <small>已解散</small>}
                     </button>
                     {section === 'chats' && (
                       <button
-                        className="conversation-hide"
-                        onClick={() => onHide(conversation)}
-                        disabled={busyConversation !== null}
+                        className="conversation-close"
+                        onClick={() => onHide(chat)}
+                        disabled={busy}
                         aria-label={`从消息列表移除 ${name}`}
-                        title="从消息列表移除"
+                        data-tooltip="关闭会话"
                       >
                         <Icon name="close" />
                       </button>
                     )}
                   </div>
                 );
-              })
-            : visibleAgents.map((agent) => (
-                <button
-                  key={agent.participant_id}
-                  className="conversation-item contact-item"
-                  onClick={() => onOpenDirect(agent)}
-                  disabled={busyAgent !== null || busyConversation !== null}
-                >
-                  <Avatar name={agent.name} id={agent.participant_id} />
-                  <span className="conversation-copy">
-                    <strong>{agent.name}</strong>
-                    <span>
-                      {busyAgent === agent.participant_id ? '正在打开…' : 'Agent · 点击发起对话'}
-                    </span>
-                  </span>
-                  <span className="item-arrow">›</span>
-                </button>
-              ))}
-          {section === 'chats' && !visibleConversations.length && (
-            <div className="sidebar-empty">
-              {search ? '没有找到匹配的会话' : '还没有会话，去通讯录发起对话吧'}
-            </div>
+              })}
+          {!(section === 'contacts' ? agents.length : chats.length) && (
+            <p className="directory-empty">
+              {section === 'contacts'
+                ? '暂无 Agent'
+                : section === 'groups'
+                  ? '暂无群聊'
+                  : '暂无对话'}
+            </p>
           )}
-          {section === 'groups' && !visibleConversations.length && (
-            <div className="sidebar-empty">
-              {search ? '没有找到匹配的群聊' : '还没有群聊，创建一个吧'}
-            </div>
+          {error && (
+            <p className="inline-error" role="alert">
+              {error}
+            </p>
           )}
-          {section === 'contacts' && !visibleAgents.length && (
-            <div className="sidebar-empty">
-              {search ? '没有找到匹配的 Agent' : '暂无已注册的 Agent'}
-            </div>
-          )}
-          {section === 'contacts' && contactError && (
-            <div className="inline-error" role="alert">
-              {contactError}
-            </div>
-          )}
-          {section !== 'contacts' && conversationError && (
-            <div className="inline-error" role="alert">
-              {conversationError}
-            </div>
-          )}
-        </div>
-        <div className="sidebar-footer">
-          <span className="footer-dot" /> 你的对话空间{' '}
-          <span className="footer-version">IM / 01</span>
         </div>
       </aside>
-    </>
+      <footer className="navigation-profile">
+        <Avatar name={user.name} id={user.participant_id} size="small" />
+        <span>{user.name}</span>
+        <button
+          className="icon-button"
+          onClick={onLogout}
+          aria-label="退出登录"
+          data-tooltip="退出登录"
+        >
+          <Icon name="logout" />
+        </button>
+      </footer>
+    </div>
   );
 }

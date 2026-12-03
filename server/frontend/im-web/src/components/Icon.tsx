@@ -18,8 +18,33 @@ type Name =
   | 'logout'
   | 'refresh'
   | 'group'
+  | 'copy'
+  | 'sidebar'
+  | 'compose'
+  | 'arrowUp'
+  | 'arrowDown'
   | 'info';
 const paths: Record<Name, React.ReactNode> = {
+  copy: (
+    <>
+      <rect x="8" y="8" width="12" height="13" rx="3" />
+      <path d="M16 8V6a3 3 0 0 0-3-3H6a3 3 0 0 0-3 3v7a3 3 0 0 0 3 3h2" />
+    </>
+  ),
+  sidebar: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="3" />
+      <path d="M9 4v16" />
+    </>
+  ),
+  compose: (
+    <>
+      <path d="M12 5H6a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-6" />
+      <path d="m16 3 5 5M10 14l-1 4 4-1 9-9a2 2 0 0 0-5-5Z" />
+    </>
+  ),
+  arrowUp: <path d="M12 19V5m-6 6 6-6 6 6" />,
+  arrowDown: <path d="M12 5v14m-6-6 6 6 6-6" />,
   chat: (
     <>
       <path d="M5 5.5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H10l-5 3v-3a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2Z" />

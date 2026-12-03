@@ -1,3 +1,5 @@
 @import "./workspace.css";
+@import "./navigation.css";
+@import "../features/chat/messages.css";
 @import "../features/auth/auth.css";
 @import "../features/agents/agents.css";

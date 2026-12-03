@@ -3,6 +3,7 @@ import { api, errorMessage } from '../api/client';
 import type { AgentAccount, Conversation, Participant } from '../api/types';
 import { Icon } from '../components/Icon';
 import { AgentManager } from '../features/agents/AgentManager';
+import type { SavedChatDraft } from '../features/chat/Composer';
 import { ChatView } from '../features/chat/ChatView';
 import { CreateGroupDialog } from '../features/conversations/CreateGroupDialog';
 import { Sidebar, type Section } from '../features/conversations/Sidebar';
@@ -33,6 +34,7 @@ export function Workspace({
   const [contactError, setContactError] = useState('');
   const [busyConversation, setBusyConversation] = useState<string | null>(null);
   const [conversationError, setConversationError] = useState('');
+  const draftStore = useRef(new Map<string, SavedChatDraft>());
   const initialized = useRef(false);
   useEffect(() => {
     if (!active || initialized.current) return;
@@ -45,6 +47,27 @@ export function Workspace({
         initialized.current = true;
         setParticipants(people);
         setConversations(chats);
+        // Resolve untitled direct chats without exposing internal IDs in navigation.
+        void Promise.all(
+          chats
+            .filter((chat) => chat.kind === 'direct')
+            .map(async (chat) => {
+              try {
+                return [
+                  chat.conversation_id,
+                  await api.members(chat.conversation_id, controller.signal),
+                ] as const;
+              } catch {
+                return null;
+              }
+            }),
+        ).then((entries) => {
+          if (!controller.signal.aborted)
+            setMembersByConversation((current) => ({
+              ...Object.fromEntries(entries.filter((entry) => entry !== null)),
+              ...current,
+            }));
+        });
         setSelectedId((previous) =>
           previous && chats.some((chat) => chat.conversation_id === previous && !chat.hidden)
             ? previous
@@ -231,29 +254,26 @@ export function Workspace({
           busyConversation={busyConversation}
           conversationError={conversationError}
         />
-        {selected ? (
-          <ChatView
-            key={selected.conversation_id}
-            active={active}
-            currentUser={user}
-            conversation={selected}
-            participants={participants}
-            onConversationChange={updateDetails}
-            onMembersLoaded={membersLoaded}
-            onBack={() => setMobileChat(false)}
-          />
-        ) : (
-          <main className="chat-area chat-placeholder">
-            <span className="empty-orb">
-              <Icon name="sparkle" />
-            </span>
-            <h2>你好，开始对话吧</h2>
-            <p>从通讯录选择一位 Agent，或从群聊列表打开一个群。</p>
-            <button className="button button--primary" onClick={() => setSection('contacts')}>
-              打开通讯录
-            </button>
-          </main>
-        )}
+        <div className="workspace-content">
+          {selected ? (
+            <ChatView
+              key={selected.conversation_id}
+              draftStore={draftStore.current}
+              active={active}
+              currentUser={user}
+              conversation={selected}
+              participants={participants}
+              onConversationChange={updateDetails}
+              onMembersLoaded={membersLoaded}
+              onBack={() => setMobileChat(false)}
+            />
+          ) : (
+            <main className="chat-placeholder">
+              <Icon name="chat" />
+              <h2>选择一个会话</h2>
+            </main>
+          )}
+        </div>
       </div>
       {managingAgents && user.kind === 'human' && (
         <AgentManager

@@ -115,7 +115,7 @@ describe('Agent management', () => {
     expect(screen.queryByDisplayValue('fixture-pass')).toBeNull();
     await user.click(screen.getByRole('button', { name: '关闭' }));
     expect(screen.getByRole('button', { name: /Nova.*点击发起对话/ })).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: '消息' }));
+    await user.click(screen.getByRole('button', { name: '对话' }));
     expect(screen.getByRole('button', { name: /Nova.*单聊/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: /项目组.*群聊/ }).getAttribute('aria-current')).toBe(
       'true',
@@ -138,9 +138,7 @@ describe('Agent management', () => {
     const user = userEvent.setup();
     render(<App />);
     await screen.findByText('原有消息');
-    await user.click(
-      await screen.findByRole('button', { name: new RegExp(`^单聊 #${testID(12)}`) }),
-    );
+    await user.click(await screen.findByRole('button', { name: /Mia.*单聊/ }));
     await waitFor(() => expect(screen.getByRole('button', { name: /Mia.*单聊/ })).toBeTruthy());
     await user.click(screen.getByRole('button', { name: /项目组.*群聊/ }));
     await screen.findByText('原有消息');
@@ -166,8 +164,8 @@ describe('Agent management', () => {
     expect(screen.getByRole('button', { name: /Mia 新名.*点击发起对话/ })).toBeTruthy();
     expect(input.value).toBe('@Mia 草稿保留');
     expect(document.querySelector('.mention-highlight')?.textContent).toBe('@Mia');
+    await user.click(screen.getByRole('button', { name: '对话' }));
     expect(screen.getByRole('button', { name: '取消引用' })).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: '消息' }));
     expect(screen.getByRole('button', { name: /Mia 新名.*单聊/ })).toBeTruthy();
     await user.click(screen.getByRole('button', { name: '查看会话详情' }));
     expect(
@@ -349,7 +347,7 @@ describe('Agent management', () => {
     await act(async () => finishCreate({ agent: newcomer, conversation: newcomerDirect }));
     await user.click(await screen.findByRole('button', { name: '通讯录' }));
     expect(screen.queryByRole('button', { name: /Nova.*点击发起对话/ })).toBeNull();
-    await user.click(screen.getByRole('button', { name: '消息' }));
+    await user.click(screen.getByRole('button', { name: '对话' }));
     expect(screen.queryByRole('button', { name: /Nova.*单聊/ })).toBeNull();
     expect(screen.queryByRole('button', { name: new RegExp(testID(13)) })).toBeNull();
   });

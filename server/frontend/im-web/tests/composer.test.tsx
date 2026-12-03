@@ -278,3 +278,17 @@ it('removes blue highlight and the outgoing ID when a chosen Agent leaves the co
   await user.keyboard('{Enter}');
   await waitFor(() => expect(send).toHaveBeenCalledWith(testID(1), { content: '@Atlas ' }));
 });
+
+it('inserts a mention from the toolbar at the saved caret without discarding surrounding text', async () => {
+  const user = userEvent.setup();
+  renderMentions();
+  const input = screen.getByRole('textbox', { name: '消息内容' }) as HTMLTextAreaElement;
+  await user.type(input, '请看这里');
+  input.setSelectionRange(1, 1);
+  fireEvent.select(input);
+  await user.click(screen.getByRole('button', { name: '提及 Agent' }));
+  await user.click(screen.getByRole('option', { name: 'Atlas' }));
+  expect(input.value).toBe('请@Atlas 看这里');
+  expect(document.activeElement).toBe(input);
+  expect(input.selectionStart).toBe(8);
+});

@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, errorMessage } from '../../api/client';
 import type { Conversation, Message, Participant } from '../../api/types';
 import { Avatar } from '../../components/Avatar';
 import { Icon } from '../../components/Icon';
 import { Notice } from '../../components/Notice';
 import { conversationName } from '../conversations/labels';
-import { Composer } from './Composer';
+import { Composer, type SavedChatDraft } from './Composer';
 import { MembersPanel } from './MembersPanel';
 import { MessageList } from './MessageList';
 import { useMessages } from './useMessages';
@@ -18,6 +18,7 @@ export function ChatView({
   onConversationChange,
   onMembersLoaded,
   onBack,
+  draftStore,
 }: {
   active: boolean;
   currentUser: Participant;
@@ -26,13 +27,38 @@ export function ChatView({
   onConversationChange: (conversation: Conversation) => void;
   onMembersLoaded: (id: string, members: Participant[]) => void;
   onBack: () => void;
+  draftStore: Map<string, SavedChatDraft>;
 }) {
   const [members, setMembers] = useState<Participant[]>([]);
   const [membersLoading, setMembersLoading] = useState(true);
   const [membersError, setMembersError] = useState('');
   const [memberVersion, setMemberVersion] = useState(0);
   const [showDetails, setShowDetails] = useState(false);
-  const [quote, setQuote] = useState<Message | null>(null);
+  const [detailsMounted, setDetailsMounted] = useState(false);
+  const detailsToggle = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!showDetails) return;
+    const keydown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.isComposing || document.querySelector('[role="dialog"]'))
+        return;
+      setShowDetails(false);
+      detailsToggle.current?.focus();
+    };
+    document.addEventListener('keydown', keydown);
+    return () => document.removeEventListener('keydown', keydown);
+  }, [showDetails]);
+  useEffect(() => {
+    if (showDetails) {
+      setDetailsMounted(true);
+      return;
+    }
+    const timer = window.setTimeout(() => setDetailsMounted(false), 220);
+    return () => window.clearTimeout(timer);
+  }, [showDetails]);
+  const [quote, setQuote] = useState<Message | null>(
+    () => draftStore.get(conversation.conversation_id)?.quote ?? null,
+  );
+  const [lastSentId, setLastSentId] = useState<string>();
   const [conversationError, setConversationError] = useState('');
   const [conversationVersion, setConversationVersion] = useState(0);
   const state = useMessages(conversation.conversation_id, active);
@@ -92,25 +118,35 @@ export function ChatView({
           </button>
           <Avatar
             name={name}
-            id={conversation.conversation_id}
+            id={
+              conversation.kind === 'direct'
+                ? (currentMembers.find((member) => member.kind === 'agent')?.participant_id ??
+                  conversation.conversation_id)
+                : conversation.conversation_id
+            }
             group={conversation.kind === 'group'}
             size="small"
           />
           <div className="chat-heading">
             <h2>{name}</h2>
             <p>
-              {conversation.kind === 'group' ? '群聊' : '单聊'}
-              {membersLoading || membersError ? '' : ` · ${members.length} 位成员`}
+              {conversation.kind === 'group'
+                ? membersLoading || membersError
+                  ? '群聊'
+                  : `${members.length} 位成员`
+                : '单聊'}
               {dissolved ? ' · 已解散' : ''}
             </p>
           </div>
           <button
+            ref={detailsToggle}
             className={`header-more ${showDetails ? 'is-active' : ''}`}
             onClick={() => setShowDetails(!showDetails)}
             aria-label="查看会话详情"
             aria-expanded={showDetails}
+            data-tooltip="会话详情"
           >
-            <Icon name="more" />
+            <Icon name="sidebar" />
           </button>
         </header>
         {membersError && (
@@ -155,6 +191,7 @@ export function ChatView({
           </div>
         ) : (
           <MessageList
+            scrollToMessageId={lastSentId}
             currentUser={currentUser}
             messages={state.messages}
             participants={participants}
@@ -174,24 +211,40 @@ export function ChatView({
             participants={participants}
             quote={quote}
             setQuote={setQuote}
-            onSent={(message) => state.addMessage([message])}
+            savedDraft={draftStore.get(conversation.conversation_id)?.draft}
+            onDraftChange={(draft) =>
+              draftStore.set(conversation.conversation_id, { draft, quote })
+            }
+            onSent={(message) => {
+              state.addMessage([message]);
+              setLastSentId(message.message_id);
+            }}
             disabled={dissolved}
           />
         )}
       </div>
-      {showDetails && (
-        <MembersPanel
-          conversation={conversation}
-          members={currentMembers}
-          participants={participants}
-          loading={membersLoading}
-          error={membersError}
-          onRetry={() => setMemberVersion((v) => v + 1)}
-          onMembersChange={updateMembers}
-          onConversationChange={onConversationChange}
-          onClose={() => setShowDetails(false)}
-        />
-      )}
+      <div
+        className={`detail-shell ${showDetails ? 'is-open' : ''}`}
+        aria-hidden={!showDetails}
+        inert={!showDetails}
+      >
+        {detailsMounted && (
+          <MembersPanel
+            conversation={conversation}
+            members={currentMembers}
+            participants={participants}
+            loading={membersLoading}
+            error={membersError}
+            onRetry={() => setMemberVersion((v) => v + 1)}
+            onMembersChange={updateMembers}
+            onConversationChange={onConversationChange}
+            onClose={() => {
+              setShowDetails(false);
+              detailsToggle.current?.focus();
+            }}
+          />
+        )}
+      </div>
     </main>
   );
 }

@@ -94,54 +94,49 @@ export function MembersPanel({
       <div className="detail-profile">
         <Avatar
           name={conversationName(conversation, members)}
-          id={conversation.conversation_id}
+          id={
+            !isGroup
+              ? (members.find((member) => member.kind === 'agent')?.participant_id ??
+                conversation.conversation_id)
+              : conversation.conversation_id
+          }
           group={isGroup}
           size="large"
         />
-        <h3>{conversationName(conversation, members)}</h3>
-        <p>
-          {isGroup ? '群聊' : '单聊'} · #{conversation.conversation_id}
-          {conversation.dissolved_at !== null ? ' · 已解散' : ''}
-        </p>
-      </div>
-      {isGroup && (
-        <div className="detail-section">
-          <div className="detail-label">
-            群聊名称{' '}
-            {editable && !editing && (
-              <button
-                className="text-button"
-                onClick={() => {
-                  setTitle(conversation.title ?? '');
-                  setEditing(true);
-                }}
-              >
-                编辑
-              </button>
-            )}
-          </div>
-          {editing && editable ? (
-            <form className="rename-form" onSubmit={rename}>
-              <input
-                className="text-input"
-                aria-label="群聊名称"
-                value={title}
-                onChange={(event) => setTitle(event.target.value)}
-              />
-              <div>
-                <button className="text-button" type="button" onClick={() => setEditing(false)}>
-                  取消
-                </button>
-                <button className="text-button" disabled={!title.trim() || pending}>
-                  保存
-                </button>
-              </div>
-            </form>
-          ) : (
-            <div className="detail-value">{conversation.title || '未命名'}</div>
+        <div className="detail-name">
+          <h3>{conversationName(conversation, members)}</h3>
+          {editable && !editing && (
+            <button
+              className="text-button"
+              onClick={() => {
+                setTitle(conversation.title ?? '');
+                setEditing(true);
+              }}
+            >
+              编辑
+            </button>
           )}
         </div>
-      )}
+        {conversation.dissolved_at !== null && <p>已解散</p>}
+        {editing && editable && (
+          <form className="rename-form" onSubmit={rename}>
+            <input
+              className="text-input"
+              aria-label="群聊名称"
+              value={title}
+              onChange={(event) => setTitle(event.target.value)}
+            />
+            <div>
+              <button className="text-button" type="button" onClick={() => setEditing(false)}>
+                取消
+              </button>
+              <button className="text-button" disabled={!title.trim() || pending}>
+                保存
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
       <div className="detail-section">
         <div className="detail-label">
           成员 <span>{loading ? '…' : members.length}</span>

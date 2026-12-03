@@ -1,4 +1,11 @@
-import { useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react';
 import type { Message, Participant } from '../../api/types';
 import { api, errorMessage } from '../../api/client';
 import { Icon } from '../../components/Icon';
@@ -12,6 +19,8 @@ import {
   type Selection,
 } from './mentions';
 
+export type SavedChatDraft = { draft: Draft; quote: Message | null };
+
 export function Composer({
   conversationId,
   members,
@@ -20,6 +29,8 @@ export function Composer({
   setQuote,
   onSent,
   disabled,
+  savedDraft,
+  onDraftChange,
 }: {
   conversationId: string;
   group: boolean;
@@ -29,9 +40,14 @@ export function Composer({
   setQuote: (message: Message | null) => void;
   onSent: (message: Message) => void;
   disabled: boolean;
+  savedDraft?: Draft;
+  onDraftChange?: (draft: Draft) => void;
 }) {
-  const [draft, setDraft] = useState<Draft>({ text: '', mentions: [] });
+  const [draft, setDraft] = useState<Draft>(() => savedDraft ?? { text: '', mentions: [] });
   const draftRef = useRef(draft);
+  useEffect(() => {
+    onDraftChange?.(draft);
+  }, [draft, onDraftChange]);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const mirrorRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -43,6 +59,25 @@ export function Composer({
   const [activeIndex, setActiveIndex] = useState(0);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
+  useLayoutEffect(() => {
+    const element = textareaRef.current;
+    if (!element) return;
+    element.style.height = '0px';
+    const height = Math.min(200, Math.max(56, element.scrollHeight));
+    element.style.height = `${height}px`;
+    if (mirrorRef.current) {
+      mirrorRef.current.style.height = `${height}px`;
+      mirrorRef.current.scrollTop = element.scrollTop;
+    }
+  }, [draft.text]);
+  useEffect(() => {
+    if (quote) textareaRef.current?.focus();
+  }, [quote]);
+  const wasSending = useRef(false);
+  useEffect(() => {
+    if (wasSending.current && !sending) textareaRef.current?.focus();
+    wasSending.current = sending;
+  }, [sending]);
   const agents = members.filter((member) => member.kind === 'agent');
   const candidates = query
     ? agents.filter((agent) =>
@@ -334,8 +369,35 @@ export function Composer({
           />
         </div>
         <div className="composer-toolbar">
-          <button type="submit" className="send-button" disabled={!draft.text.trim() || sending}>
-            {sending ? '发送中' : '发送'} <Icon name="send" />
+          <button
+            type="button"
+            className="icon-button mention-trigger"
+            aria-label="提及 Agent"
+            data-tooltip="提及 Agent"
+            disabled={!agents.length || sending}
+            onClick={() => {
+              const element = textareaRef.current;
+              if (!element) return;
+              const selection = selectionRef.current;
+              const next = replaceDraft(draftRef.current, selection.start, selection.end, '@');
+              draftRef.current = next;
+              setDraft(next);
+              pendingCaret.current = selection.start + 1;
+              updateQuery(next, { start: selection.start + 1, end: selection.start + 1 });
+            }}
+          >
+            <Icon name="at" />
+          </button>
+          <span className="composer-hint">
+            <kbd>↵</kbd> 发送 <span>·</span> <kbd>⇧ ↵</kbd> 换行
+          </span>
+          <button
+            type="submit"
+            className={`send-button ${sending ? 'is-sending' : ''}`}
+            aria-label={sending ? '发送中' : '发送'}
+            disabled={!draft.text.trim() || sending}
+          >
+            {sending ? <span className="button-spinner" /> : <Icon name="send" />}
           </button>
         </div>
       </div>

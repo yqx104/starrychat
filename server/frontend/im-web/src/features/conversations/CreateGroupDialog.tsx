@@ -34,12 +34,13 @@ export function CreateGroupDialog({
   return (
     <Modal title="创建群聊" onClose={onClose}>
       <form onSubmit={submit}>
-        <p className="modal-description">给群聊起个名字，邀请 Agent 一起协作。</p>
+        <div className="form-spacer" />
         <label className="field-label" htmlFor="group-title">
           群聊名称
         </label>
         <input
           id="group-title"
+          data-autofocus
           className="text-input"
           value={title}
           onChange={(event) => setTitle(event.target.value)}

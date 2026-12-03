@@ -89,11 +89,10 @@ describe('conversation list visibility', () => {
     await user.click(screen.getByRole('button', { name: '群聊' }));
     const groups = screen.getByRole('complementary', { name: '群聊列表' });
     expect(within(groups).queryByRole('button', { name: /^Mia/ })).toBeNull();
-    await user.type(screen.getByRole('textbox', { name: '搜索群聊' }), '项目');
     await user.click(within(groups).getByRole('button', { name: /^项目组/ }));
     expect(await screen.findByText('群聊历史')).toBeTruthy();
-    expect(screen.getByRole('button', { name: '消息' }).getAttribute('aria-current')).toBe('page');
-    expect((screen.getByRole('textbox', { name: '搜索会话' }) as HTMLInputElement).value).toBe('');
+    expect(screen.getByRole('button', { name: '对话' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.queryByRole('textbox', { name: '搜索群聊' })).toBeNull();
     expect(visibility.mock.calls).toEqual([
       [group.conversation_id, true],
       [group.conversation_id, false],
@@ -111,11 +110,11 @@ describe('conversation list visibility', () => {
     const view = render(<App />);
     await screen.findByText('单聊历史');
     await user.click(screen.getByRole('button', { name: '从消息列表移除 Mia' }));
-    expect(await screen.findByRole('heading', { name: '你好，开始对话吧' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: '选择一个会话' })).toBeTruthy();
     expect(screen.queryByText('单聊历史')).toBeNull();
     view.unmount();
     render(<App />);
-    await screen.findByRole('heading', { name: '你好，开始对话吧' });
+    await screen.findByRole('heading', { name: '选择一个会话' });
     await user.click(screen.getByRole('button', { name: '通讯录' }));
     await user.click(
       within(screen.getByRole('complementary', { name: '通讯录' })).getByRole('button', {
@@ -124,7 +123,7 @@ describe('conversation list visibility', () => {
     );
     expect(await screen.findByText('单聊历史')).toBeTruthy();
     expect(openDirect).toHaveBeenCalledWith(agent.participant_id);
-    expect(screen.getByRole('button', { name: '消息' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('button', { name: '对话' }).getAttribute('aria-current')).toBe('page');
   });
 
   it('keeps the current chat visible when saving visibility fails and allows retry', async () => {
@@ -137,7 +136,7 @@ describe('conversation list visibility', () => {
     expect(await screen.findByRole('alert')).toHaveProperty('textContent', '暂时无法保存');
     expect(screen.getByText('群聊历史')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: '从消息列表移除 项目组' }));
-    expect(await screen.findByRole('heading', { name: '你好，开始对话吧' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: '选择一个会话' })).toBeTruthy();
     expect(visibility).toHaveBeenCalledTimes(2);
   });
 
@@ -145,7 +144,7 @@ describe('conversation list visibility', () => {
     fixture([{ ...group, hidden: true, dissolved_at: 1700000000000 }]);
     const user = userEvent.setup();
     render(<App />);
-    await screen.findByRole('heading', { name: '你好，开始对话吧' });
+    await screen.findByRole('heading', { name: '选择一个会话' });
     await user.click(screen.getByRole('button', { name: '群聊' }));
     await user.click(
       within(screen.getByRole('complementary', { name: '群聊列表' })).getByRole('button', {
