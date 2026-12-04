@@ -31,7 +31,7 @@
     "agents/pi/upstream/packages/coding-agent"
   ],
   "devDependencies": {
-    "@google/genai": "2.32.0",
+    "@google/genai": "3.6.1",
     "openai": "7.59.0",
     "ata-validator": "1.61.3"
   },
