@@ -1,11 +1,12 @@
 import { mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { PiRpc, RpcProcessError } from './rpc.ts';
+import { PiRpc, RpcCommandError, RpcProcessError } from './rpc.ts';
 import { displayEvent } from './events.ts';
 import { ConfigurationError, InputError, errorMessage } from '../model/errors.ts';
-import type { Input, Receipt, Session, SessionEvent } from '@starrychat/adaptor-contracts';
+import type { Input, Receipt, RuntimeSelection, SelectionUpdate, Session, SessionEvent } from '@starrychat/adaptor-contracts';
 import type { NativeRef, OpenConfig, PiSessionState } from '../model/types.ts';
-import { readModelSelection } from '../config/selection.ts';
+import { readModelSelection, thinkingLevels, type ThinkingLevel } from '../config/selection.ts';
+import { runtimeSettings } from '../config/runtime.ts';
 import { validateSystemPrompt } from '../config/prompt.ts';
 import { configureMcp } from '../config/mcp.ts';
 import { isolatedEnvironment } from './environment.ts';
@@ -105,6 +106,41 @@ export class PiSession implements Session {
       return view;
     }).finally(() => { this.checking = undefined; });
     return this.checking;
+  }
+
+  async getAvailableModels() {
+    if (this.closed || !this.rpc) throw new Error('Pi 会话未打开');
+    return (await this.rpc.getAvailableModels()).map(model => ({ provider: model.provider, id: model.id, name: model.name || model.id }));
+  }
+
+  async updateSelection(input: RuntimeSelection): Promise<SelectionUpdate> {
+    if (this.closed || !this.rpc) throw new Error('Pi 会话未打开');
+    const selection = runtimeSettings(input);
+    if (selection.provider !== undefined && (!selection.provider || !selection.model)) throw new ConfigurationError('运行中不能清空模型');
+    if (selection.provider && !(await this.getAvailableModels()).some(model => model.provider === selection.provider && model.id === selection.model)) {
+      throw new ConfigurationError('运行中只能切换此 Agent 已加载且可用的模型；新增模型请先停用 Agent');
+    }
+    const before = await this.getState();
+    let error: string | undefined;
+    try {
+      if (selection.provider && selection.model && (before.model?.provider !== selection.provider || before.model.id !== selection.model)) {
+        await this.rpc.setModel(selection.provider, selection.model);
+      }
+      if (selection.thinking_level !== undefined) await this.rpc.setThinkingLevel(selection.thinking_level);
+    } catch (cause) {
+      // A native rejection can follow a partial change. A transport failure has unknown outcome.
+      if (!(cause instanceof RpcCommandError)) throw cause;
+      error = errorMessage(cause);
+    }
+    // Do not reuse a probe that started before the update completed.
+    await this.checking;
+    const state = await this.getState();
+    if (!state.model?.provider || !state.model.id || !thinkingLevels.includes(state.thinkingLevel as ThinkingLevel)) {
+      throw new Error('Pi 未返回生效的模型和思考强度');
+    }
+    this.config.settings = { ...this.config.settings, settings: { ...this.config.settings.settings,
+      defaultProvider: state.model.provider, defaultModel: state.model.id, defaultThinkingLevel: state.thinkingLevel as ThinkingLevel } };
+    return { state, settings: this.config.settings, error };
   }
 
   async sendInput(input: Input): Promise<Receipt> {

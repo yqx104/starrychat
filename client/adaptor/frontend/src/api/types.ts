@@ -65,6 +65,8 @@ export interface RuntimeDetails {
   directories: RuntimeDirectories;
   configuration_issue: string | null;
   model_options: ProviderOption[];
+  hot_update: boolean;
+  available_models: { provider: string; id: string; name: string }[];
 }
 export interface MainSession {
   status: string;
@@ -72,6 +74,7 @@ export interface MainSession {
   last_error: string | null;
   pending?: number;
   model?: { provider: string; id: string } | null;
+  thinking_level?: ThinkingLevel | null;
   session: {
     session_id: string;
     harness: string;
@@ -112,8 +115,8 @@ export interface UpdateRuntimeInput {
     api?: string;
     api_key?: string;
     clear_api_key?: boolean;
-    system_prompt: string;
+    system_prompt?: string;
     thinking_level: ThinkingLevel;
-    extensions: string[];
+    extensions?: string[];
   };
 }

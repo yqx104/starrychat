@@ -2,7 +2,8 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { RuntimeConfigDialog } from '../src/features/runtime/RuntimeConfigDialog';
-import { mockApi, session } from './fixtures';
+import { mia, mockApi, runtime, session } from './fixtures';
+import { RuntimePanel } from '../src/features/runtime/RuntimePanel';
 
 describe('runtime configuration', () => {
   it('rejects empty and oversized prompts before sending a save request', async () => {
@@ -94,5 +95,106 @@ describe('runtime configuration', () => {
     expect(await screen.findByRole('alert')).toHaveProperty('textContent', '请先停用 Agent');
     expect(screen.getByRole('button', { name: '保存并检查' })).toHaveProperty('disabled', false);
     expect(onSaved).not.toHaveBeenCalled();
+  });
+
+  it('offers only available models while running and sends only selection fields', async () => {
+    let saved: unknown;
+    const updated = {
+      ...session,
+      model: { provider: 'other', id: 'model-b' },
+      thinking_level: 'low',
+    };
+    mockApi((path, options) => {
+      if (!path.endsWith('/runtime')) return;
+      if (options.method === 'PATCH') {
+        saved = JSON.parse(String(options.body));
+        return updated;
+      }
+      return {
+        ...runtime,
+        hot_update: true,
+        available_models: [
+          { provider: 'custom', id: 'model-a', name: 'A' },
+          { provider: 'other', id: 'model-b', name: 'B' },
+        ],
+      };
+    });
+    const onSaved = vi.fn();
+    const user = userEvent.setup();
+    render(<RuntimeConfigDialog agentId="mia-id" onSaved={onSaved} onClose={() => {}} />);
+    await screen.findByRole('button', { name: '保存并应用' });
+    for (const label of ['接口地址（Base URL）', /^API Key/, '接口类型', '系统提示词']) {
+      expect(screen.getByLabelText(label)).toHaveProperty('disabled', true);
+    }
+    expect(screen.getByRole('checkbox')).toHaveProperty('disabled', true);
+    await user.click(screen.getByText('目录与扩展'));
+    expect(screen.getByLabelText('扩展绝对路径（可选，每行一个）')).toHaveProperty(
+      'disabled',
+      true,
+    );
+    await user.selectOptions(screen.getByLabelText('Provider'), 'other');
+    expect(screen.getByLabelText('Model')).toHaveProperty('value', '');
+    await user.selectOptions(screen.getByLabelText('Model'), 'model-b');
+    await user.selectOptions(screen.getByLabelText('思考强度'), 'max');
+    await user.click(screen.getByRole('button', { name: '保存并应用' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(updated));
+    expect(saved).toEqual({
+      harness: 'pi',
+      config: { provider: 'other', model: 'model-b', thinking_level: 'max' },
+    });
+  });
+
+  it('reloads the actual selection after a partially failed native update', async () => {
+    let failed = false;
+    mockApi((path, options) => {
+      if (!path.endsWith('/runtime')) return;
+      if (options.method === 'PATCH') {
+        failed = true;
+        return new Response(
+          JSON.stringify({ error: { message: '未全部应用，已保存实际生效状态' } }),
+          { status: 409 },
+        );
+      }
+      return {
+        ...runtime,
+        hot_update: true,
+        available_models: [
+          { provider: 'custom', id: 'model-a', name: 'A' },
+          { provider: 'custom', id: 'model-b', name: 'B' },
+        ],
+        runtime: {
+          ...runtime.runtime,
+          config: {
+            ...runtime.runtime.config,
+            model: failed ? 'model-b' : 'model-a',
+            thinking_level: failed ? 'low' : 'medium',
+          },
+        },
+      };
+    });
+    const onSaved = vi.fn();
+    const user = userEvent.setup();
+    render(<RuntimeConfigDialog agentId="mia-id" onSaved={onSaved} onClose={() => {}} />);
+    await screen.findByRole('button', { name: '保存并应用' });
+    await user.selectOptions(screen.getByLabelText('Model'), 'model-b');
+    await user.selectOptions(screen.getByLabelText('思考强度'), 'high');
+    await user.click(screen.getByRole('button', { name: '保存并应用' }));
+    await waitFor(() => expect(screen.getByLabelText('思考强度')).toHaveProperty('value', 'low'));
+    expect(screen.getByLabelText('Model')).toHaveProperty('value', 'model-b');
+    expect(screen.getByRole('alert').textContent).toContain('未全部应用');
+    expect(onSaved).not.toHaveBeenCalled();
+  });
+
+  it('allows opening configuration for a busy agent and displays effective thinking level', async () => {
+    mockApi((path) =>
+      path.endsWith('/main-session')
+        ? { ...session, status: 'busy', thinking_level: 'low' }
+        : undefined,
+    );
+    render(
+      <RuntimePanel agent={{ ...mia, enabled: true, session_status: 'busy' }} messages={[]} />,
+    );
+    await screen.findByText(/思考 low/);
+    expect(screen.getByRole('button', { name: '运行配置' })).toHaveProperty('disabled', false);
   });
 });

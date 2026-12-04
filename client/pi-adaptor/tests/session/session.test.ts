@@ -85,6 +85,28 @@ test('known preflight rejections differ from ambiguous process exits', async t =
   await assert.rejects(session.sendInput({ id: 3, text: 'CRASH' }), error => error instanceof InputError && error.kind === 'unknown');
 });
 
+test('hot selection reads fresh state after an overlapping probe and exposes only safe model metadata', async t => {
+  const config = fixture(t, { stateDelayMs: 80, modelDelayMs: 20, probeOnModel: true, thinkingClamp: 'low', models: [
+    { provider: 'fixture', id: 'fixture', name: 'First', headers: { authorization: 'must-not-be-exposed' } },
+    { provider: 'other', id: 'second', name: 'Second' },
+  ] });
+  const session = create(config); await session.open();
+  assert.deepEqual(await session.getAvailableModels(), [
+    { provider: 'fixture', id: 'fixture', name: 'First' }, { provider: 'other', id: 'second', name: 'Second' },
+  ]);
+  const result = await session.updateSelection({ provider: 'other', model: 'second', thinking_level: 'max' });
+  assert.deepEqual(result.state.model, { provider: 'other', id: 'second' });
+  assert.equal(result.state.thinkingLevel, 'low');
+  assert.deepEqual(commands(config).filter(command => command.type.startsWith('set_')).map(({ type, provider, modelId, level }) =>
+    ({ type, provider, modelId, level })), [
+      { type: 'set_model', provider: 'other', modelId: 'second', level: undefined },
+      { type: 'set_thinking_level', provider: undefined, modelId: undefined, level: 'max' },
+    ]);
+  assert.equal(new Set(commands(config).map(command => command.pid)).size, 1);
+  const updates = commands(config).slice(commands(config).findIndex(command => command.type === 'set_model'));
+  assert.equal(updates.filter(command => command.type === 'get_state').length, 2, 'read again after the stale overlapping probe');
+});
+
 test('agent_end does not imply settled, even while the raw streaming flag is false', async t => {
   const session = create(fixture(t, { endWithoutSettled: true }));
   await session.open(); await session.sendInput({ id: 1, text: 'retrying turn' });

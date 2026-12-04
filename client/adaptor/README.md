@@ -78,9 +78,9 @@ ADAPTOR_API_TARGET=http://127.0.0.1:4183 npm run dev --workspace=@starrychat/ada
 
 运行配置可填写 Provider、Model、思考强度、接口地址（Base URL）、协议、API Key、系统提示词和扩展路径。Provider 与 Model 必须同时填写；显式清空两项后回到待配置，认证保留。内置模型保留 Pi 的能力和兼容参数；已有自定义模型的其他参数也保留。Base URL 不包含请求路径、查询参数或 URL 认证信息。思考强度保存到 `settings.defaultThinkingLevel`，启动时明确传给 SDK，实际强度按模型支持范围处理；历史中的模型和思考强度不能覆盖本次配置。
 
-提示词只有替换语义，不提供 Pi 默认模式。保存时要求非空 Markdown 文本，原样存入 `system_prompt`，UTF-8 上限 **1 MiB（1,048,576 字节）**；前端、接口和 SQLite 约束都检查大小。NULL 仅表示尚未配置，不能启动 Pi。前端始终提交正文；API 省略字段可保留原值，但首次保存必须提供非空正文。项目指令、Skills 和工作目录信息仍按 Pi 的规则加入，工具能力不变。实例忽略原 `SYSTEM.md`、工作目录 `.pi/SYSTEM.md` 和所有 `APPEND_SYSTEM.md`。
+提示词只有替换语义，不提供 Pi 默认模式。保存时要求非空 Markdown 文本，原样存入 `system_prompt`，UTF-8 上限 **1 MiB（1,048,576 字节）**；前端、接口和 SQLite 约束都检查大小。NULL 仅表示尚未配置，不能启动 Pi。前端完整配置表单提交正文，热更新仅提交模型与思考强度；API 省略字段可保留原值，但首次保存必须提供非空正文。项目指令、Skills 和工作目录信息仍按 Pi 的规则加入，工具能力不变。实例忽略原 `SYSTEM.md`、工作目录 `.pi/SYSTEM.md` 和所有 `APPEND_SYSTEM.md`。
 
-API Key 按字面值存入 `auth_json`，留空保留已有 Key，显式清除才删除；切换 Provider 不复制 Key，其他 Provider 和 OAuth 数据保留。GET 只返回 `has_api_key`／`has_oauth`，不回显密钥或认证 headers。状态轮询不读取认证和提示词字段。保存和启停按 Agent 串行执行，校验后用一个 SQLite 语句原子更新全部配置，保留主会话 ID 与原生历史引用；不维护 JSON 文件与数据库之间的双向同步。
+API Key 按字面值存入 `auth_json`，留空保留已有 Key，显式清除才删除；切换 Provider 不复制 Key，其他 Provider 和 OAuth 数据保留。GET 只返回 `has_api_key`／`has_oauth`，不回显密钥或认证 headers。状态轮询不读取认证和提示词字段。保存和启停按 Agent 串行执行；完整配置用一个 SQLite 语句原子保存，热更新仅写 `config_json`，不会覆盖正在续期的认证。两者都保留主会话 ID 与原生历史引用；不维护 JSON 文件与数据库之间的双向同步。
 
 启动时，adaptor 读取配置并通过独立进程管道传入 Pi 子进程。`SettingsManager.inMemory` 使用设置快照，提示词直接传给 ResourceLoader。Pi SDK 的完整模型覆盖配置要求文件路径，因此只在本次进程的私有 `.runtime-*/` 目录生成派生的 `models.json` 与模型缓存，关闭时删除；它们不是配置源，不回写数据库。旧 `pi-config/settings.json`、`models.json`、`auth.json` 不参与启动。资源目录中的 MCP、Skills、扩展及项目上下文规则保持不变。
 
@@ -92,7 +92,9 @@ Pi 子进程只继承启动所需环境变量，通过公开 SDK 接口接入配
 
 每个配置完整且启用的 Agent 常驻一个 Pi 主会话及一个 RPC 进程。来自不同单聊、群聊的输入汇入该主会话，并保留消息、发送者、来源和引用信息。统一的“启用／停用 Agent”控制 Trigger 连接和 Pi 进程；“中止当前执行”只中止工作。网络重连和重新认证不会更换主会话；Pi 故障不影响收件，Trigger 断线不停止 Pi。浏览器关闭不影响后台运行。
 
-运行中的实例修改配置需要先停用 Agent，保存后在下次启用时生效。“待配置”状态可在 Agent 启用时直接编辑；在运行配置填写模型、接口、认证和提示词后点“保存并检查”，检查成功才启动并继续派发积压输入。会话绑定保持不变；修改模型或扩展配置会保留原有历史。异常实例关闭后保留错误状态，由用户停用／重新启用重试，不自动循环重启。每个实例每 10 秒探测一次，单次 RPC 超时 30 秒；关闭先给 abort 最多 3 秒，再以 SIGTERM 停止子进程，约 1 秒后可使用 SIGKILL 清理。
+运行中的实例可直接切换已有 `provider`／`model` 和 `thinking_level`，沿用原生 `get_available_models`、`set_model`、`set_thinking_level`、`get_state` RPC。模型必须已加载且可用，不能新增或清空；模型选择和思考强度可分别提交。进程、会话和历史保持不变，当前请求继续，后续模型请求使用新配置。按回读的实际模型与思考强度保存，重启后继续使用；思考强度可能被 Pi 按模型能力调整。两条设置命令不具备原子性：原生拒绝时回读并保存实际状态，返回 `409 RUNTIME_UPDATE_FAILED`；超时、连接断开或落库失败时停止派发并关闭实例，返回 `503 RUNTIME_UPDATE_UNCERTAIN`，需停用后检查配置再启用。
+
+认证、接口、提示词、扩展等其他配置仍需先停用 Agent，保存后在下次启用时生效。“待配置”状态可在 Agent 启用时直接编辑；点“保存并检查”，检查成功才启动并继续派发积压输入。修改配置保留原有历史。异常实例关闭后保留错误状态，由用户停用／重新启用重试，不自动循环重启。每个实例每 10 秒探测一次，单次 RPC 超时 30 秒；关闭先给 abort 最多 3 秒，再以 SIGTERM 停止子进程，约 1 秒后可使用 SIGKILL 清理。
 
 目录布局如下；停用、重启和重新认证都会复用同一 Agent 的目录，文件不会被清空。工作目录决定 Pi 的初始执行位置，不提供文件访问隔离。
 
@@ -152,9 +154,9 @@ adaptor 只向会话工厂传递 `{name,url,headers}`。pi-adaptor 在启动 RPC
 | `PATCH /agents/{id}` | `{enabled:boolean}`；返回 `{agent}` |
 | `POST /agents/{id}/reauthenticate` | `{username,password}`；必须是同一 IM Agent，返回 `{agent}` |
 | `GET /agents/{id}/inbox` | 可选 `before_id`、`limit`（默认 50，最大 100）；返回 `{messages,has_more}`，按本地 ID 降序 |
-| `GET /agents/{id}/runtime` | 返回 `{runtime,model_options,configuration_issue,directories:{cwd,pi_config_dir,sessions_dir}}`；始终返回 Pi 配置对象，模型选择来自 SQLite；`model_options` 包含模型候选、接口和认证是否已保存，不含密钥；`sessions_dir` 是该 Agent 的历史根目录 |
-| `PATCH /agents/{id}/runtime` | 保存 `{harness:"pi",config:{provider?,model?,thinking_level?,base_url?,api?,api_key?,clear_api_key?,system_prompt?,extensions?}}`；配置原子保存到 `main_session`；`system_prompt` 为非空字符串，UTF-8 上限 1 MiB，省略保留原值；仅提交提示词会保留模型、认证和扩展；`api_key` 留空保留、`clear_api_key=true` 清除，两者不能同时使用；拒绝客户端指定目录；运行中先停用，待配置可直接保存并检查 |
-| `GET /agents/{id}/main-session` | 返回主会话引用、状态、模型名称、队列数量、错误和派发阻塞状态 |
+| `GET /agents/{id}/runtime` | 返回 `{runtime,hot_update,available_models,model_options,configuration_issue,directories:{cwd,pi_config_dir,sessions_dir}}`；运行中 `hot_update=true`，`available_models` 来自当前 Pi，只有 `{provider,id,name}`，选择值来自实际状态；其他情况读取 SQLite。`model_options` 包含完整配置候选、接口和认证是否已保存，不含密钥；`sessions_dir` 是历史根目录 |
+| `PATCH /agents/{id}/runtime` | 保存 `{harness:"pi",config:{provider?,model?,thinking_level?,base_url?,api?,api_key?,clear_api_key?,system_prompt?,extensions?}}`；运行中仅允许非空的模型选择和／或思考强度，直接应用后保存实际状态。停用或待配置时可完整保存；`system_prompt` 非空，UTF-8 上限 1 MiB，省略保留；`api_key` 留空保留、`clear_api_key=true` 清除，两者互斥；拒绝客户端指定目录 |
+| `GET /agents/{id}/main-session` | 返回主会话引用、状态、模型名称、实际 `thinking_level`、队列数量、错误和派发阻塞状态 |
 | `POST /sessions/{id}/abort` | JSON `{}`；中止当前执行，保留进程与 Agent 启用状态 |
 | `GET /sessions/{id}/events` | 可选 `after`、`epoch`；返回 `{epoch,events,truncated}`，以进程 epoch 识别后端重启 |
 | `POST /sessions/{id}/inputs/{input_id}/resolve` | 停用后核对历史，再提交 `{action:"retry"或"accepted",confirmed:true}`；仅处理拒绝／待恢复记录 |

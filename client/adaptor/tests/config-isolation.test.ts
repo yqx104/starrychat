@@ -108,7 +108,7 @@ test('private Pi configuration gates dispatch, ignores host keys and isolates tw
     assert.equal(saved.settings.defaultProvider, 'local-only');
     assert.equal(saved.settings.retry, undefined, 'legacy settings files are ignored');
     assert.equal(store.configuration(id).systemPrompt, `Agent ${id} identity`);
-    assert(!JSON.stringify(sessions.runtimeConfig(id)).includes(`agent-${id}-key`));
+    assert(!JSON.stringify(await sessions.runtimeConfig(id)).includes(`agent-${id}-key`));
     assert(existsSync(JSON.parse(record.native_ref_json!).session_file));
   }
   assert.equal(store.session('a')!.session_id, original.session_id);

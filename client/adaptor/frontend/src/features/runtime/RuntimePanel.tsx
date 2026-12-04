@@ -56,6 +56,7 @@ export function RuntimePanel({ agent, messages }: { agent: Agent; messages: Inbo
 
   const issues = messages.filter((item) => ['rejected', 'needs_recovery'].includes(item.state));
   const needsConfig = (view?.status ?? agent.session_status) === 'unconfigured';
+  const running = ['idle', 'busy', 'compacting'].includes(view?.status ?? agent.session_status);
   return (
     <section className="runtime-panel" aria-label="Pi 主会话">
       <div className="runtime-heading">
@@ -70,12 +71,12 @@ export function RuntimePanel({ agent, messages }: { agent: Agent; messages: Inbo
             {view?.model
               ? `${view.model.provider} / ${view.model.id}`
               : '模型与认证仅使用此 Agent 的 pi-config'}{' '}
-            · 队列 {view?.pending ?? 0}
+            {view?.thinking_level && `· 思考 ${view.thinking_level} `}· 队列 {view?.pending ?? 0}
           </p>
         </div>
         <div className="actions">
           <button
-            disabled={busy || (!!view?.session && agent.enabled && !needsConfig)}
+            disabled={busy || (!!view?.session && agent.enabled && !needsConfig && !running)}
             onClick={() => {
               setError('');
               setEditing(true);
@@ -104,7 +105,11 @@ export function RuntimePanel({ agent, messages }: { agent: Agent; messages: Inbo
         </p>
       )}
       {agent.enabled && view?.session && !needsConfig && (
-        <p className="runtime-hint">修改运行配置前请先停用 Agent；重新启用会恢复当前会话。</p>
+        <p className="runtime-hint">
+          {running
+            ? '模型和思考强度可在运行中修改；其他配置请先停用 Agent。'
+            : '修改运行配置前请先停用 Agent；重新启用会恢复当前会话。'}
+        </p>
       )}
       {(error || view?.last_error) && (
         <div role="alert" className="notice">

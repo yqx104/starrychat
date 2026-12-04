@@ -43,10 +43,13 @@ test('WS → SQLite ACK → Dispatcher → real Pi RPC → local model/tool → 
   });
   model.listen(0, '127.0.0.1'); await once(model, 'listening');
   const modelAddress = model.address(); assert(modelAddress && typeof modelAddress === 'object');
-  const models = { providers: { 'local-mvp-test': {
+  const originalProvider = {
     baseUrl: `http://127.0.0.1:${modelAddress.port}/v1`, api: 'openai-completions',
     models: [{ id: 'local-model', name: 'Local test model', reasoning: false, input: ['text'], contextWindow: 128000, maxTokens: 1024,
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }],
+  };
+  const models = { providers: { 'local-mvp-test': originalProvider, 'local-mvp-other': {
+    ...originalProvider, models: [{ ...originalProvider.models[0], id: 'local-next', name: 'Next model', reasoning: true }],
   } } };
   const settings = { defaultProvider: 'local-mvp-test', defaultModel: 'local-model', retry: { enabled: false }, compaction: { enabled: false } };
   const trigger = new WebSocketServer({ port: 0, host: '127.0.0.1' }); await once(trigger, 'listening');
@@ -59,7 +62,8 @@ test('WS → SQLite ACK → Dispatcher → real Pi RPC → local model/tool → 
     pi_cli_path: fileURLToPath(new URL('../../pi-adaptor/dist/session/rpc-entry.js', import.meta.url)) };
   store.add({ agent_id: 'a', name: 'a', username: 'a', token: 'private-im-test-token', expires_at: Date.now() + 3600000 });
   store.configure('a', 'pi', workspace, { settings: { settings, models, extensions: [] },
-    auth: { 'local-mvp-test': { type: 'api_key', key: 'local-test-key' } }, systemPrompt: 'Use the available tools to complete the user request.' });
+    auth: { 'local-mvp-test': { type: 'api_key', key: 'local-test-key' }, 'local-mvp-other': { type: 'api_key', key: 'local-test-key' } },
+    systemPrompt: 'Use the available tools to complete the user request.' });
   let sessions = new Sessions(store, config); let dispatcher = new Dispatcher(store, sessions);
   sessions.onReady = id => dispatcher.wake(id);
   const connections = new Connections(store, config, id => dispatcher.wake(id));
@@ -99,10 +103,19 @@ test('WS → SQLite ACK → Dispatcher → real Pi RPC → local model/tool → 
   for (const socket of trigger.clients) socket.terminate();
   await until(() => connections.status('a').connection_state === 'reconnecting', 'Trigger disconnect');
   assert.equal(store.agent('a')!.enabled, 1); assert(sessions.current('a'));
+  const running = sessions.current('a'); const beforeSwitch = sessions.view('a').session!;
+  const options = await sessions.runtimeConfig('a');
+  assert(options.hot_update); assert(options.available_models.some(item => item.provider === 'local-mvp-other' && item.id === 'local-next'));
+  await sessions.configure('a', { harness: 'pi', config: { provider: 'local-mvp-other', model: 'local-next', thinking_level: 'high' } });
+  assert.equal(sessions.current('a'), running); assert.deepEqual(sessions.view('a').session, beforeSwitch);
+  assert.equal(sessions.view('a').status, 'busy'); assert.equal(sessions.view('a').thinking_level, 'high');
+  assert.equal(requests[0].model, 'local-model');
   releaseFirst();
   await until(() => existsSync(join(workspace, 'proof.txt')) && sessions.view('a').status === 'idle', 'tool and settled event');
   assert.equal(readFileSync(join(workspace, 'proof.txt'), 'utf8'), 'MVP tool executed');
   assert(requests.some(body => JSON.stringify(body.messages).includes('Include this group input.')));
+  assert(requests.slice(1).every(body => body.model === 'local-next'));
+  assert(requests.slice(1).every(body => body.reasoning_effort === 'high'));
   const original = sessions.view('a').session!;
   assert.equal(original.cwd, workspace);
   assert(original.native_ref!.session_file!.startsWith(join(agentRoot, 'a', 'sessions', original.session_id) + '/'));
@@ -116,6 +129,8 @@ test('WS → SQLite ACK → Dispatcher → real Pi RPC → local model/tool → 
   sessions = new Sessions(store, config); dispatcher = new Dispatcher(store, sessions); sessions.onReady = id => dispatcher.wake(id);
   await sessions.reconcile('a'); dispatcher.start();
   assert.equal(sessions.view('a').session!.native_ref!.session_id, original.native_ref!.session_id);
+  assert.deepEqual(sessions.view('a').model, { provider: 'local-mvp-other', id: 'local-next' });
+  assert.equal(sessions.view('a').thinking_level, 'high');
   const count = requests.length; await delay(100); assert.equal(requests.length, count, 'old inputs must not replay');
   await until(() => connections.status('a').connection_state === 'online', 'Trigger reconnect');
   send('three', 'Confirm the earlier proof.');

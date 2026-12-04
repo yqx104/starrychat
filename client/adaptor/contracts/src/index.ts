@@ -17,6 +17,15 @@ export interface SessionEvent {
   text?: string; tool?: string; phase?: string; pending?: number; state?: SessionState;
   fatal?: boolean;
 }
+export interface RuntimeSelection { provider?: string; model?: string; thinking_level?: string }
+export interface AvailableModel { provider: string; id: string; name: string }
+export interface SelectionUpdate {
+  state: SessionState;
+  // Effective configuration for restart, excluding credentials and the system prompt.
+  settings: unknown;
+  // Native commands are not atomic: a rejected command may leave a partial update.
+  error?: string;
+}
 export interface Session {
   // Available before open(), so the service can persist identity before starting a process.
   readonly nativeRef: unknown;
@@ -24,6 +33,8 @@ export interface Session {
   sendInput(input: Input): Promise<Receipt>;
   onEvent(listener: (event: SessionEvent) => void): () => void;
   getState(): Promise<SessionState>;
+  getAvailableModels?(): Promise<AvailableModel[]>;
+  updateSelection?(selection: RuntimeSelection): Promise<SelectionUpdate>;
   abort(): Promise<void>;
   close(): Promise<void>;
   // May run after close(). Return only IDs proven durable; omitted IDs remain uncertain.

@@ -5,11 +5,16 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
 const arg = name => process.argv[process.argv.indexOf(name) + 1];
-for await (const _chunk of createReadStream('', { fd: 3 })) { /* Drain private bootstrap data. */ }
+let bootstrap = '';
+for await (const chunk of createReadStream('', { fd: 3 })) bootstrap += chunk;
+const settings = JSON.parse(bootstrap).config.settings;
 const config = existsSync('fixture.json') ? JSON.parse(readFileSync('fixture.json', 'utf8')) : {};
 const file = process.argv.includes('--session') ? arg('--session') : join(arg('--session-dir'), `${arg('--session-id')}.jsonl`);
 const sessionId = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8').split('\n')[0]).id : arg('--session-id');
 let busy = false; let transient = false; let queue = []; let activeChecks = 0;
+const models = config.models ?? [{ provider: 'fixture', id: 'fixture', name: 'Fixture', headers: { authorization: 'must-not-be-exposed' } }];
+let model = models.find(value => value.provider === settings.defaultProvider && value.id === settings.defaultModel) ?? models[0];
+let thinkingLevel = settings.defaultThinkingLevel ?? 'medium';
 const emit = event => process.stdout.write(`${JSON.stringify(event)}\n`);
 const response = (command, data) => emit({ type: 'response', command: command.type, id: command.id, success: true, data });
 const fail = (command, error) => emit({ type: 'response', command: command.type, id: command.id, success: false, error });
@@ -23,14 +28,31 @@ createInterface({ input: process.stdin }).on('line', line => {
   const command = JSON.parse(line);
   appendFileSync('commands.jsonl', JSON.stringify({ ...command, pid: process.pid, activeChecks, envKeys: Object.keys(process.env) }) + '\n');
   if (command.type === 'get_available_models') {
-    response(command, { models: config.unconfigured ? [] : [{ provider: 'fixture', id: 'fixture' }] });
+    response(command, { models: config.unconfigured ? [] : models });
   } else if (command.type === 'get_state') {
     activeChecks++;
+    const state = { sessionId: config.wrongIdentity ? randomUUID() : sessionId, sessionFile: file, isStreaming: busy, isCompacting: false,
+      pendingMessageCount: queue.length, model, thinkingLevel };
     setTimeout(() => {
       activeChecks--;
-      response(command, { sessionId: config.wrongIdentity ? randomUUID() : sessionId, sessionFile: file, isStreaming: busy, isCompacting: false,
-        pendingMessageCount: queue.length, model: { provider: 'fixture', id: 'fixture', headers: { authorization: 'must-not-be-exposed' } } });
+      response(command, state);
     }, config.stateDelayMs ?? 0);
+  } else if (command.type === 'set_model') {
+    if (config.rejectModel) return fail(command, 'Model authentication failed');
+    const next = models.find(value => value.provider === command.provider && value.id === command.modelId);
+    if (!next) return fail(command, 'Model not found');
+    if (config.ignoreModel) return;
+    if (config.probeOnModel) emit({ type: 'queue_update', steering: [], followUp: [] });
+    setTimeout(() => {
+      model = next; thinkingLevel = config.modelThinkingLevel ?? 'medium';
+      if (config.exitOnModel) process.exit(7);
+      if (config.rejectAfterModel) return fail(command, 'Extension rejected after model change');
+      response(command, model);
+    }, config.modelDelayMs ?? 0);
+  } else if (command.type === 'set_thinking_level') {
+    if (config.rejectThinking) return fail(command, 'Thinking level rejected');
+    thinkingLevel = config.thinkingClamp ?? command.level;
+    response(command, {});
   } else if (command.type === 'prompt') {
     if (command.message.includes('TRANSIENT') && !transient) { transient = true; return fail(command, 'Cannot submit a prompt while compaction is in progress. Wait for compaction to finish and retry.'); }
     if (command.message.includes('REJECT')) return fail(command, 'No API key found for fixture.');

@@ -1,12 +1,13 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import type { Writable } from 'node:stream';
-import type { JsonAgentSessionEvent, ModelInfo, RpcCommand, RpcResponse, RpcSessionState } from '@earendil-works/pi-coding-agent';
+import type { JsonAgentSessionEvent, RpcCommand, RpcResponse, RpcSessionState } from '@earendil-works/pi-coding-agent';
 
 export class RpcProcessError extends Error {
   readonly code: number | null;
   constructor(code: number | null, message: string) { super(message); this.code = code; }
 }
+export class RpcCommandError extends Error {}
 
 // Transport only: Pi owns the RPC protocol, agent loop, tools and session persistence.
 export class PiRpc {
@@ -73,7 +74,7 @@ export class PiRpc {
       });
       child.stdin.write(JSON.stringify({ ...command, id }) + '\n', error => { if (error) this.fail(error); });
     });
-    if (!response.success) throw new Error(response.error);
+    if (!response.success) throw new RpcCommandError(response.error);
     return ('data' in response ? response.data : undefined) as T;
   }
 
@@ -81,7 +82,15 @@ export class PiRpc {
     this.listeners.add(listener); return () => { this.listeners.delete(listener); };
   }
   getState() { return this.request<RpcSessionState>({ type: 'get_state' }); }
-  async getAvailableModels() { return (await this.request<{ models: ModelInfo[] }>({ type: 'get_available_models' })).models; }
+  async getAvailableModels() {
+    return (await this.request<Extract<RpcResponse, { command: 'get_available_models'; success: true }>['data']>({ type: 'get_available_models' })).models;
+  }
+  setModel(provider: string, modelId: string) {
+    return this.request<Extract<RpcResponse, { command: 'set_model'; success: true }>['data']>({ type: 'set_model', provider, modelId });
+  }
+  setThinkingLevel(level: Extract<RpcCommand, { type: 'set_thinking_level' }>['level']) {
+    return this.request<void>({ type: 'set_thinking_level', level });
+  }
   async prompt(message: string) {
     return (await this.request<{ disposition: 'started' | 'queued' | 'handled' }>({ type: 'prompt', message, streamingBehavior: 'steer' })).disposition;
   }

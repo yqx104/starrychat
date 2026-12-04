@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { APIError } from '../model/errors.ts';
-import { ConfigurationError, errorMessage, type CredentialConnection, type StoredConfiguration, type Harness, type OpenConfig, type Session, type SessionEvent, type SessionState, type McpConnection } from '@starrychat/adaptor-contracts';
+import { ConfigurationError, errorMessage, type CredentialConnection, type StoredConfiguration, type Harness, type OpenConfig, type RuntimeSelection, type Session, type SessionEvent, type SessionState, type McpConnection } from '@starrychat/adaptor-contracts';
 import type { Config } from '../config/config.ts';
 import { Store } from '../repository/store.ts';
 import type { SessionRecord } from '../model/types.ts';
@@ -69,12 +69,22 @@ export class Sessions {
   }
 
   runtimeConfig(agentId: string) {
-    this.requireAgent(agentId);
-    const record = this.store.session(agentId);
-    const directories = agentDirectories(this.config, agentId);
-    const harness = this.harness(record?.harness);
-    const { config, ...details } = harness.readConfig(directories, this.store.configuration(agentId));
-    return { ...details, runtime: { harness: harness.id, config } };
+    return this.serialize(agentId, async () => {
+      this.requireAgent(agentId);
+      const record = this.store.session(agentId);
+      const directories = agentDirectories(this.config, agentId);
+      const harness = this.harness(record?.harness);
+      const { config, ...details } = harness.readConfig(directories, this.store.configuration(agentId));
+      const runtime = this.current(agentId);
+      if (runtime?.session.updateSelection && runtime.session.getAvailableModels) {
+        const models = await runtime.session.getAvailableModels();
+        const state = await runtime.session.getState();
+        if (this.isCurrent(agentId, runtime)) return { ...details, hot_update: true, available_models: models,
+          runtime: { harness: harness.id, config: Object.assign({}, config, {
+            provider: state.model?.provider, model: state.model?.id, thinking_level: state.thinkingLevel }) } };
+      }
+      return { ...details, hot_update: false, available_models: [], runtime: { harness: harness.id, config } };
+    });
   }
 
   private serialize<T>(agentId: string, action: () => Promise<T>): Promise<T> {
@@ -104,6 +114,8 @@ export class Sessions {
       if (existing.harness !== harness.id) throw new APIError(409, 'HARNESS_MISMATCH', '已有会话不能直接切换运行器');
       try { this.validateSession(existing); }
       catch (error) { throw new APIError(409, 'AGENT_DIRECTORY_MISMATCH', errorMessage(error)); }
+      const runtime = this.current(agentId);
+      if (runtime?.session.updateSelection) return this.updateSelection(agentId, runtime, input.config as Record<string, unknown>);
       const editable = () => !this.requireAgent(agentId).enabled || this.runtimes.get(agentId)?.status === 'unconfigured';
       if (!editable()) throw new APIError(409, 'AGENT_ENABLED', '修改运行中的配置前请先停用 Agent');
       if (!this.requireAgent(agentId).enabled) await this.reconcileNow(agentId);
@@ -115,6 +127,27 @@ export class Sessions {
     catch (error) { throw new APIError(400, 'INVALID_CONFIG', errorMessage(error)); }
     this.store.configure(agentId, harness.id, directories.cwd, settings);
     await this.reconcileNow(agentId);
+    return this.view(agentId);
+  }
+
+  private async updateSelection(agentId: string, runtime: Runtime & { session: Session }, input: Record<string, unknown>) {
+    if (!input || !Object.keys(input).length || Object.keys(input).some(key => !['provider', 'model', 'thinking_level'].includes(key))) {
+      throw new APIError(409, 'AGENT_ENABLED', '运行中只支持切换已有模型和思考强度；修改其他配置请先停用 Agent');
+    }
+    let result;
+    try {
+      result = await runtime.session.updateSelection!(input as RuntimeSelection);
+      if (!runtime.ready) throw new Error('运行实例已停止，无法确认配置');
+      this.store.runtimeSettings(agentId, result.settings);
+      runtime.record.config_json = JSON.stringify(result.settings);
+      runtime.state = result.state;
+    } catch (error) {
+      if (error instanceof ConfigurationError) throw new APIError(400, 'INVALID_CONFIG', errorMessage(error));
+      const reason = `热更新结果未能确认或保存，已停止派发，请停用后检查配置：${errorMessage(error)}`;
+      this.fail(agentId, runtime, reason);
+      throw new APIError(503, 'RUNTIME_UPDATE_UNCERTAIN', reason);
+    }
+    if (result.error) throw new APIError(409, 'RUNTIME_UPDATE_FAILED', `配置未全部应用，已保存实际生效状态：${result.error}`);
     return this.view(agentId);
   }
 
@@ -143,7 +176,7 @@ export class Sessions {
     const head = this.store.nextInput(agentId);
     return { status: runtime?.status ?? (this.store.agent(agentId)?.enabled ? 'stopped' : 'disabled'),
       last_error: runtime?.error ?? null, blocked: head && ['rejected', 'needs_recovery'].includes(head.state) ? head.state : null,
-      pending: runtime?.state?.pending ?? 0, model: runtime?.state?.model ?? null,
+      pending: runtime?.state?.pending ?? 0, model: runtime?.state?.model ?? null, thinking_level: runtime?.state?.thinkingLevel ?? null,
       session: { session_id: record.session_id, harness: record.harness, cwd: record.cwd,
         native_ref: record.native_ref_json ? JSON.parse(record.native_ref_json) as unknown : null } };
   }

@@ -89,8 +89,8 @@ function fixture(t: TestContext) {
 
 test('shared scheduling delegates configuration and resumes opaque native references with ID-based recovery', async t => {
   const f = fixture(t); const { sessions, dispatcher } = f.start();
-  assert.equal(sessions.runtimeConfig('a').runtime.harness, 'fixture');
-  assert.deepEqual(sessions.runtimeConfig('a').choices, ['one', 'two']);
+  assert.equal((await sessions.runtimeConfig('a')).runtime.harness, 'fixture');
+  assert.deepEqual((await sessions.runtimeConfig('a')).choices, ['one', 'two']);
   await sessions.configure('a', { harness: 'fixture', config: { flavour: 'one' } });
   const original = f.store.session('a')!;
   assert.equal(original.harness, 'fixture'); assert.deepEqual(JSON.parse(original.config_json), { choice: 'one' });

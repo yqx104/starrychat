@@ -85,6 +85,11 @@ export class Store {
     if (!row) throw new Error('会话不存在');
     return JSON.parse(String(row.auth_json));
   }
+  runtimeSettings(agentId: string, settings: unknown) {
+    // Hot selection must not overwrite credentials refreshed by the running process.
+    this.db.prepare('UPDATE main_session SET config_json=?,updated_at=? WHERE agent_id=?')
+      .run(JSON.stringify(settings), Date.now(), agentId);
+  }
   credential(agentId: string, provider: string, value: unknown) {
     // Synchronous read/merge/write preserves credentials belonging to other providers.
     const auth = this.auth(agentId);

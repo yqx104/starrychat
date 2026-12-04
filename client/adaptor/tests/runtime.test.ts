@@ -206,6 +206,104 @@ test('runtime HTTP API enforces config lifecycle, exposes safe events and valida
   await new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); });
 });
 
+const hotModels = [
+  { provider: 'fixture', id: 'fixture', name: 'First', headers: { authorization: 'must-not-be-exposed' } },
+  { provider: 'other', id: 'second', name: 'Second' },
+];
+const hotSelection = { harness: 'pi', config: { provider: 'other', model: 'second', thinking_level: 'high' } };
+
+test('runtime HTTP hot switches a busy session and persists effective state without overwriting credentials', async t => {
+  const f = setup(t); f.add('a', { models: hotModels, modelDelayMs: 100, thinkingClamp: 'low' });
+  const previous = f.store.configuration('a');
+  f.store.configure('a', 'pi', f.store.session('a')!.cwd, { ...previous,
+    settings: { ...(previous.settings as any), settings: { ...(previous.settings as any).settings, retry: { enabled: false } } } });
+  const configuration = f.store.configuration('a');
+  await f.sessions.reconcile('a');
+  f.store.receive(delivery('a', 'preserve-history')); f.dispatcher.start();
+  await until(() => f.inputs('a')[0].state === 'accepted');
+  const original = f.sessions.current('a')!; const reference = f.sessions.view('a').session!;
+  const server = createApp(f.config, new Agents(f.store, f.config, f.connections, f.sessions), f.sessions, () => f.store.checkHealth());
+  server.listen(0, '127.0.0.1'); await once(server, 'listening');
+  t.after(() => new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); }));
+  const address = server.address(); assert(address && typeof address === 'object');
+  const url = `http://127.0.0.1:${address.port}/agents/a/runtime`;
+  const options = await (await fetch(url)).json() as any;
+  assert.equal(options.hot_update, true);
+  assert.deepEqual(options.available_models, hotModels.map(({ provider, id, name }) => ({ provider, id, name })));
+  assert(!JSON.stringify(options).includes('must-not-be-exposed'));
+  const update = fetch(url, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(hotSelection) });
+  await until(() => f.commands('a').some(command => command.type === 'set_model'));
+  const rotated = { type: 'oauth', access: 'rotated-access', refresh: 'rotated-refresh', expires: Date.now() + 3600000 };
+  f.store.credential('a', 'other', rotated);
+  const response = await update; const result = await response.json() as any;
+  assert.equal(response.status, 200, JSON.stringify(result));
+  assert.deepEqual(result.model, { provider: 'other', id: 'second' }); assert.equal(result.thinking_level, 'low');
+  assert.equal(result.status, 'busy'); assert.equal(f.sessions.current('a'), original);
+  assert.deepEqual(result.session, reference);
+  assert.equal(new Set(f.commands('a').map(command => command.pid)).size, 1);
+  const saved = f.store.configuration('a');
+  assert.deepEqual(saved.auth.other, rotated); assert.equal(saved.systemPrompt, configuration.systemPrompt);
+  assert.deepEqual(saved.settings, { ...(configuration.settings as any), settings: { ...(configuration.settings as any).settings,
+    defaultProvider: 'other', defaultModel: 'second', defaultThinkingLevel: 'low' } });
+  assert.equal((await (await fetch(url)).json() as any).runtime.config.thinking_level, 'low');
+  f.store.enable('a', false); await f.sessions.reconcile('a');
+  f.store.enable('a', true); await f.sessions.reconcile('a');
+  assert.deepEqual(f.sessions.view('a').model, result.model); assert.equal(f.sessions.view('a').thinking_level, 'low');
+  assert.deepEqual(f.sessions.view('a').session, reference); assert.equal(f.prompts('a').length, 1);
+});
+
+test('hot updates reject new models and other fields, and concurrent saves follow request order', async t => {
+  const f = setup(t); f.add('a', { models: hotModels, modelDelayMs: 60 }); await f.sessions.reconcile('a');
+  const before = f.store.configuration('a');
+  for (const config of [
+    { provider: 'new', model: 'new' }, { provider: '', model: '' }, { provider: 'fixture' }, { thinking_level: 'invalid' }, {},
+    ...Object.entries({ system_prompt: 'new prompt', extensions: [], base_url: '', api: '', api_key: 'secret', clear_api_key: true })
+      .map(([key, value]) => ({ ...hotSelection.config, [key]: value })),
+  ]) await assert.rejects(f.sessions.configure('a', { harness: 'pi', config }), /运行中|同时填写|思考强度无效/);
+  assert.deepEqual(f.store.configuration('a'), before); assert(f.sessions.current('a'));
+  assert(!f.commands('a').some(command => command.type.startsWith('set_')));
+  await Promise.all([
+    f.sessions.configure('a', hotSelection),
+    f.sessions.configure('a', { harness: 'pi', config: { thinking_level: 'minimal' } }),
+  ]);
+  assert.deepEqual(f.commands('a').filter(command => command.type.startsWith('set_')).map(command => [command.type, command.level]),
+    [['set_model', undefined], ['set_thinking_level', 'high'], ['set_thinking_level', 'minimal']]);
+  assert.equal((f.store.configuration('a').settings as any).settings.defaultThinkingLevel, 'minimal');
+});
+
+test('native rejections persist actual state, including failures after a partial model switch', async t => {
+  for (const mode of ['rejectModel', 'rejectAfterModel', 'rejectThinking']) await t.test(mode, async t => {
+    const f = setup(t); f.add('a', { models: hotModels, [mode]: true, modelThinkingLevel: 'low' }); await f.sessions.reconcile('a');
+    const runtime = f.sessions.current('a');
+    await assert.rejects(f.sessions.configure('a', hotSelection), /未全部应用.*实际生效状态/);
+    assert.equal(f.sessions.current('a'), runtime);
+    const effective = mode === 'rejectModel' ? { provider: 'fixture', model: 'fixture', thinking_level: 'medium' }
+      : { provider: 'other', model: 'second', thinking_level: 'low' };
+    const saved = (f.store.configuration('a').settings as any).settings;
+    assert.deepEqual([saved.defaultProvider, saved.defaultModel, saved.defaultThinkingLevel], Object.values(effective));
+    const current = (await f.sessions.runtimeConfig('a')).runtime.config as any;
+    for (const [key, value] of Object.entries(effective)) assert.equal(current[key], value);
+  });
+});
+
+test('unknown RPC outcome and failed persistence stop dispatch without saving the requested selection', async t => {
+  for (const mode of ['exitOnModel', 'ignoreModel', 'databaseFailure']) await t.test(mode, async t => {
+    const f = setup(t); f.add('a', { models: hotModels, [mode]: true }); await f.sessions.reconcile('a');
+    const before = f.store.configuration('a');
+    if (mode === 'databaseFailure') t.mock.method(f.store, 'runtimeSettings', () => { throw new Error('database unavailable'); });
+    if (mode === 'ignoreModel') t.mock.timers.enable({ apis: ['setTimeout'] });
+    const rejected = assert.rejects(f.sessions.configure('a', hotSelection), /未能确认或保存.*停止派发/);
+    if (mode === 'ignoreModel') {
+      await until(() => f.commands('a').some(command => command.type === 'set_model'));
+      t.mock.timers.tick(30000);
+    }
+    await rejected; t.mock.timers.reset();
+    assert.equal(f.sessions.current('a'), undefined); assert.deepEqual(f.store.configuration('a'), before);
+    f.store.receive(delivery('a', 'wait-for-recovery')); f.dispatcher.start(); await delay(40);
+    assert.equal(f.inputs('a')[0].state, 'pending'); assert.equal(f.prompts('a').length, 0);
+  });
+});
+
 test('changing agent_root refuses to silently replace existing paths or history', async t => {
   const f = setup(t); f.add('a');
   await f.sessions.reconcile('a'); f.dispatcher.start();

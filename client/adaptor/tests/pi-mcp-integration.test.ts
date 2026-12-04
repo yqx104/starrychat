@@ -121,7 +121,7 @@ test('real Pi loads private MCP configuration, reads IM context, sends a quoted 
   assert(events.some(event => event.type === 'tool' && event.tool === 'mcp__starrychat__im_send_message'));
   const localCredential = mcp.connection(agent).headers.Authorization.split(' ')[1];
   for (const secret of [localCredential, 'private-im-credential', 'private-model-credential']) {
-    assert(!JSON.stringify({ requests, view, events, config: sessions.runtimeConfig(agent) }).includes(secret));
+    assert(!JSON.stringify({ requests, view, events, config: await sessions.runtimeConfig(agent) }).includes(secret));
   }
   const nativeId = view.session!.native_ref!.session_id;
   store.enable(agent, false); await sessions.reconcile(agent);

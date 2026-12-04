@@ -19,6 +19,8 @@ export const session: MainSession = {
   session: { session_id: 'session-id', harness: 'pi', cwd: '/workspace', native_ref: null },
 };
 export const runtime: RuntimeDetails = {
+  hot_update: false,
+  available_models: [],
   runtime: {
     harness: 'pi',
     config: {

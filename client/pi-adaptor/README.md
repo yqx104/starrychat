@@ -42,6 +42,7 @@ src/
 - `sendInput()` 发送原生 `prompt` 命令并设置 `streamingBehavior: 'steer'`，返回输入 ID 与 `started`／`queued`／`handled` 回执。已知的压缩拒绝可重试，缺模型／认证拒绝需修改配置；其他错误保守地视为未知结果。
 - `onEvent()` 只返回可展示的文本、工具名称与阶段、队列数量、活动、状态和错误，不暴露原始 response、模型 headers 或工具参数。迟到的原生 response 不参与输入状态更新。
 - `getState()` 验证身份并返回精简状态；打开后每 10 秒自动检查，同一实例最多一个在途检查，关闭后不再发布结果。探活失败转为公共 `fatal` 错误事件，adaptor 无需解释 Pi 的阶段名称。
+- `getAvailableModels()` 通过原生 RPC 读取当前进程的可用模型，仅返回 Provider、ID 和名称。`updateSelection()` 只切换已有模型与思考强度，依次发送 `set_model`、`set_thinking_level`，随后重新 `get_state`，返回实际状态和用于重启的配置快照；不会重建进程、修改模型定义或认证。原生拒绝也回读实际状态并返回错误；传输失败或状态无法确认则抛错，由 adaptor 停止派发并关闭实例。同一 Agent 的更新由 adaptor 串行调用。
 - `recoverInputs(inputs)` 使用 Pi 原生历史解析器读取已写入文件的 user 文本，在 Pi 内部匹配完整输入，仅向 adaptor 返回确切确认的输入 ID，可在关闭后调用。未找到或扩展改写的输入不宣称未执行，需要保留待恢复；不重建模型上下文。
 - `close()` 停止检查，给 abort 最多 3 秒，再停止子进程（SIGTERM，约 1 秒后可 SIGKILL）。历史与绑定由 adaptor 保留。
 

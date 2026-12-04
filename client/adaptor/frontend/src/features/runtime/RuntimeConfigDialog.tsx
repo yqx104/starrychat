@@ -77,6 +77,8 @@ export function RuntimeConfigDialog({
 
   const selectedProvider = data?.model_options.find((option) => option.id === provider.trim());
   const selectedModel = selectedProvider?.models.find((option) => option.id === model.trim());
+  const hotUpdate = data?.hot_update === true;
+  const availableModels = data?.available_models ?? [];
   const hasFields = !!(provider || model || baseUrl || apiType || apiKey || clearKey);
   function changeProvider(value: string) {
     setProvider(value);
@@ -107,33 +109,50 @@ export function RuntimeConfigDialog({
     setBusy(true);
     setError('');
     try {
-      if (!promptText.trim()) throw new Error('请填写系统提示词，不能为空');
-      if (promptText.includes('\0') || new TextEncoder().encode(promptText).length > 1048576) {
+      if (!hotUpdate && !promptText.trim()) throw new Error('请填写系统提示词，不能为空');
+      if (
+        !hotUpdate &&
+        (promptText.includes('\0') || new TextEncoder().encode(promptText).length > 1048576)
+      ) {
         throw new Error('系统提示词必须为有效文本，UTF-8 长度不能超过 1 MiB');
       }
-      const config: UpdateRuntimeInput['config'] = {
-        provider,
-        model,
-        ...(provider || model
-          ? {
-              base_url: baseUrl,
-              api: apiType,
-              ...(apiKey.trim() ? { api_key: apiKey } : {}),
-              ...(clearKey ? { clear_api_key: true } : {}),
-            }
-          : {}),
-        system_prompt: promptText,
-        thinking_level: thinkingLevel,
-        extensions: extensions
-          .split('\n')
-          .map((value) => value.trim())
-          .filter(Boolean),
-      };
+      const selection = { provider, model, thinking_level: thinkingLevel };
+      const config: UpdateRuntimeInput['config'] = hotUpdate
+        ? selection
+        : {
+            provider,
+            model,
+            ...(provider || model
+              ? {
+                  base_url: baseUrl,
+                  api: apiType,
+                  ...(apiKey.trim() ? { api_key: apiKey } : {}),
+                  ...(clearKey ? { clear_api_key: true } : {}),
+                }
+              : {}),
+            system_prompt: promptText,
+            thinking_level: thinkingLevel,
+            extensions: extensions
+              .split('\n')
+              .map((value) => value.trim())
+              .filter(Boolean),
+          };
       const state = await updateRuntime(agentId, { harness: 'pi', config });
       setApiKey('');
       onSaved(state);
     } catch (error) {
       setError(error instanceof Error ? error.message : '配置保存失败');
+      if (hotUpdate) {
+        try {
+          const value = await getRuntime(agentId);
+          setData(value);
+          setProvider(value.runtime.config.provider ?? '');
+          setModel(value.runtime.config.model ?? '');
+          setThinkingLevel(value.runtime.config.thinking_level);
+        } catch {
+          /* Keep the original error if the runtime is unavailable. */
+        }
+      }
     } finally {
       setBusy(false);
     }
@@ -141,21 +160,42 @@ export function RuntimeConfigDialog({
 
   return (
     <Modal titleId="runtime-title" title="Pi 运行配置" className="runtime-dialog">
-      <p>保存此 Agent 的模型、认证和提示词，下次启用时生效。</p>
+      <p>
+        {hotUpdate
+          ? '运行中可切换已有模型和思考强度；其他配置请停用后修改。'
+          : '保存此 Agent 的模型、认证和提示词，下次启用时生效。'}
+      </p>
       <form onSubmit={save} autoComplete="off">
         <fieldset disabled={busy || !data} className="runtime-fields">
           <div className="model-fields">
             <div>
               <label htmlFor="runtime-provider">Provider</label>
-              <input
-                id="runtime-provider"
-                list="runtime-providers"
-                required={hasFields}
-                autoFocus
-                value={provider}
-                onChange={(event) => changeProvider(event.target.value)}
-                placeholder="选择或输入服务标识"
-              />
+              {hotUpdate ? (
+                <select
+                  id="runtime-provider"
+                  required
+                  autoFocus
+                  value={provider}
+                  onChange={(event) => changeProvider(event.target.value)}
+                >
+                  <option value="">请选择 Provider</option>
+                  {[...new Set(availableModels.map((option) => option.provider))].map((value) => (
+                    <option key={value} value={value}>
+                      {value}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  id="runtime-provider"
+                  list="runtime-providers"
+                  required={hasFields}
+                  autoFocus
+                  value={provider}
+                  onChange={(event) => changeProvider(event.target.value)}
+                  placeholder="选择或输入服务标识"
+                />
+              )}
               <datalist id="runtime-providers">
                 {data?.model_options.map((option) => (
                   <option key={option.id} value={option.id} />
@@ -164,14 +204,32 @@ export function RuntimeConfigDialog({
             </div>
             <div>
               <label htmlFor="runtime-model">Model</label>
-              <input
-                id="runtime-model"
-                list="runtime-models"
-                required={hasFields}
-                value={model}
-                onChange={(event) => changeModel(event.target.value)}
-                placeholder="准确的模型 ID"
-              />
+              {hotUpdate ? (
+                <select
+                  id="runtime-model"
+                  required
+                  value={model}
+                  onChange={(event) => changeModel(event.target.value)}
+                >
+                  <option value="">请选择 Model</option>
+                  {availableModels
+                    .filter((option) => option.provider === provider)
+                    .map((option) => (
+                      <option key={option.id} value={option.id}>
+                        {option.name} ({option.id})
+                      </option>
+                    ))}
+                </select>
+              ) : (
+                <input
+                  id="runtime-model"
+                  list="runtime-models"
+                  required={hasFields}
+                  value={model}
+                  onChange={(event) => changeModel(event.target.value)}
+                  placeholder="准确的模型 ID"
+                />
+              )}
               <datalist id="runtime-models">
                 {selectedProvider?.models.map((option) => (
                   <option key={option.id} value={option.id}>
@@ -185,6 +243,7 @@ export function RuntimeConfigDialog({
           <input
             id="runtime-base-url"
             type="url"
+            disabled={hotUpdate}
             required={!!provider && !!model && !selectedModel?.builtin}
             value={baseUrl}
             onChange={(event) => {
@@ -207,7 +266,7 @@ export function RuntimeConfigDialog({
             type="password"
             autoComplete="new-password"
             value={apiKey}
-            disabled={clearKey}
+            disabled={hotUpdate || clearKey}
             onChange={(event) => setApiKey(event.target.value)}
             placeholder={
               selectedProvider?.has_api_key
@@ -225,7 +284,7 @@ export function RuntimeConfigDialog({
               <input
                 type="checkbox"
                 checked={clearKey}
-                disabled={!!apiKey.trim()}
+                disabled={hotUpdate || !!apiKey.trim()}
                 onChange={(event) => setClearKey(event.target.checked)}
               />
               保存时清除这个 Provider 的 API Key
@@ -237,7 +296,7 @@ export function RuntimeConfigDialog({
           <select
             id="runtime-api"
             value={apiType}
-            disabled={!!selectedModel?.builtin}
+            disabled={hotUpdate || !!selectedModel?.builtin}
             required={!!provider && !!model && !selectedModel?.builtin}
             onChange={(event) => {
               setApiType(event.target.value);
@@ -272,6 +331,7 @@ export function RuntimeConfigDialog({
             id="runtime-prompt-text"
             className="system-prompt-text"
             rows={7}
+            disabled={hotUpdate}
             value={promptText}
             onChange={(event) => setPromptText(event.target.value)}
             placeholder="填写这个 Agent 的身份、职责和行为要求"
@@ -301,13 +361,16 @@ export function RuntimeConfigDialog({
             <textarea
               id="runtime-extensions"
               rows={3}
+              disabled={hotUpdate}
               value={extensions}
               onChange={(event) => setExtensions(event.target.value)}
             />
           </details>
         </fieldset>
         <p className="field-hint">
-          保存后检查本地配置。远端是否接受密钥和模型，以实际请求结果为准。
+          {hotUpdate
+            ? '当前请求继续执行，后续模型请求使用新配置；实际思考强度以模型支持的范围为准。'
+            : '保存后检查本地配置。远端是否接受密钥和模型，以实际请求结果为准。'}
         </p>
         {error && (
           <div role="alert" className="form-error">
@@ -326,7 +389,7 @@ export function RuntimeConfigDialog({
             取消
           </button>
           <button className="primary" disabled={busy || !data}>
-            {busy ? '检查中…' : '保存并检查'}
+            {busy ? (hotUpdate ? '应用中…' : '检查中…') : hotUpdate ? '保存并应用' : '保存并检查'}
           </button>
         </div>
       </form>
