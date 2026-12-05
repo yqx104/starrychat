@@ -18,15 +18,25 @@ export class Store {
       this.db.prepare('SELECT id,agent_id,message_id,channel_id,message_json,state,received_at,receipt_disposition,last_error FROM inbox LIMIT 0').all();
       this.db.prepare('SELECT session_id,agent_id,harness,cwd,config_json,auth_json,system_prompt,native_ref_json,updated_at FROM main_session LIMIT 0').all();
     } catch { this.db.close(); throw new Error('SQLite 结构与当前 schema.sql 不一致，请按 AGENTS.md 停服、备份并在本机直接调整结构'); }
+    // Every Agent gets its main session, and with it a fixed harness, in the same transaction it is connected.
+    if (this.db.prepare('SELECT 1 FROM agents a LEFT JOIN main_session m ON m.agent_id=a.agent_id WHERE m.agent_id IS NULL LIMIT 1').get()) {
+      this.db.close(); throw new Error('存在缺少主会话的 Agent，请按 AGENTS.md 停服、备份并在本机补齐 main_session 记录');
+    }
   }
 
   agents(): Agent[] { return this.db.prepare('SELECT * FROM agents ORDER BY created_at,agent_id').all() as unknown as Agent[]; }
   agent(id: string): Agent | undefined { return this.db.prepare('SELECT * FROM agents WHERE agent_id=?').get(id) as unknown as Agent | undefined; }
 
-  add(input: { agent_id: string; name: string; username: string; token: string; expires_at: number }) {
+  add(input: { agent_id: string; name: string; username: string; token: string; expires_at: number }, harness: string, cwd: string) {
     const now = Date.now();
-    this.db.prepare(`INSERT INTO agents (agent_id,name,username,token,credential_expires_at,created_at,updated_at)
-      VALUES (?,?,?,?,?,?,?)`).run(input.agent_id, input.name, input.username, input.token, input.expires_at, now, now);
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      this.db.prepare(`INSERT INTO agents (agent_id,name,username,token,credential_expires_at,created_at,updated_at)
+        VALUES (?,?,?,?,?,?,?)`).run(input.agent_id, input.name, input.username, input.token, input.expires_at, now, now);
+      this.db.prepare('INSERT INTO main_session (session_id,agent_id,harness,cwd,updated_at) VALUES (?,?,?,?,?)')
+        .run(randomUUID(), input.agent_id, harness, cwd, now);
+      this.db.exec('COMMIT');
+    } catch (error) { this.db.exec('ROLLBACK'); throw error; }
   }
 
   credentials(id: string, token: string, expiresAt: number, name?: string, username?: string) {
@@ -73,11 +83,10 @@ export class Store {
     return row ? { settings: JSON.parse(String(row.config_json)), auth: JSON.parse(String(row.auth_json)), systemPrompt: row.system_prompt as string | null }
       : { settings: {}, auth: {}, systemPrompt: null };
   }
-  configure(agentId: string, harness: string, cwd: string, configuration: StoredConfiguration) {
-    this.db.prepare(`INSERT INTO main_session (session_id,agent_id,harness,cwd,config_json,auth_json,system_prompt,native_ref_json,updated_at)
-      VALUES (?,?,?,?,?,?,?,NULL,?) ON CONFLICT(agent_id) DO UPDATE SET cwd=excluded.cwd,
-      config_json=excluded.config_json,auth_json=excluded.auth_json,system_prompt=excluded.system_prompt,updated_at=excluded.updated_at`)
-      .run(randomUUID(), agentId, harness, cwd, JSON.stringify(configuration.settings), JSON.stringify(configuration.auth), configuration.systemPrompt, Date.now());
+  configure(agentId: string, configuration: StoredConfiguration) {
+    // One statement keeps settings, secrets and prompt consistent; the harness and identity never change.
+    this.db.prepare('UPDATE main_session SET config_json=?,auth_json=?,system_prompt=?,updated_at=? WHERE agent_id=?')
+      .run(JSON.stringify(configuration.settings), JSON.stringify(configuration.auth), configuration.systemPrompt, Date.now(), agentId);
     return this.session(agentId)!;
   }
   auth(agentId: string): Record<string, unknown> {
@@ -90,10 +99,10 @@ export class Store {
     this.db.prepare('UPDATE main_session SET config_json=?,updated_at=? WHERE agent_id=?')
       .run(JSON.stringify(settings), Date.now(), agentId);
   }
-  credential(agentId: string, provider: string, value: unknown) {
-    // Synchronous read/merge/write preserves credentials belonging to other providers.
+  credential(agentId: string, key: string, value: unknown) {
+    // Synchronous read/merge/write preserves the other entries.
     const auth = this.auth(agentId);
-    if (value === undefined) delete auth[provider]; else auth[provider] = value;
+    if (value === undefined) delete auth[key]; else auth[key] = value;
     this.db.prepare('UPDATE main_session SET auth_json=?,updated_at=? WHERE agent_id=?')
       .run(JSON.stringify(auth), Date.now(), agentId);
   }

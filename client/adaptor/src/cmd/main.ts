@@ -1,4 +1,4 @@
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { loadConfig } from '../config/config.ts';
 import { Store } from '../repository/store.ts';
 import { Connections } from '../service/connections.ts';
@@ -7,13 +7,15 @@ import { Sessions } from '../service/sessions.ts';
 import { Agents } from '../service/agents.ts';
 import { Dispatcher } from '../service/dispatch.ts';
 import { ImMcp } from '../service/im-mcp.ts';
-import { createHarnesses } from '../clients/harnesses.ts';
+import { createHarnesses } from './harnesses.ts';
 
 process.umask(0o077);
-const config = loadConfig(resolve(process.argv[2] ?? process.env.ADAPTOR_CONFIG ?? 'localdeploy/adaptor/config.json'));
+const configPath = resolve(process.argv[2] ?? process.env.ADAPTOR_CONFIG ?? 'localdeploy/adaptor/config.json');
+const config = loadConfig(configPath);
+const harnesses = createHarnesses(config, dirname(configPath));
 const store = new Store(config.sqlite_path);
 const mcp = new ImMcp(store, config);
-const sessions = new Sessions(store, config, createHarnesses(config), id => [mcp.connection(id)]);
+const sessions = new Sessions(store, config, harnesses, id => [mcp.connection(id)]);
 const dispatcher = new Dispatcher(store, sessions);
 sessions.onReady = id => dispatcher.wake(id);
 const connections = new Connections(store, config, id => dispatcher.wake(id));

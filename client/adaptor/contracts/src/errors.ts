@@ -1,5 +1,8 @@
 export class ConfigurationError extends Error {}
 
+// The requested change is valid but cannot be applied to a running instance; stop the Agent first.
+export class RestartRequiredError extends Error {}
+
 export class InputError extends Error {
   kind: 'retryable' | 'rejected' | 'unknown';
   constructor(kind: InputError['kind'], message: string) { super(message); this.kind = kind; }

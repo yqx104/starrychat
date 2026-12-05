@@ -1,7 +1,7 @@
 import type { Agent, ExecutionEvent, InboxItem } from '../../api/types';
 import { Modal } from '../../components/Modal';
+import { HarnessConfigDialog } from '../harness/HarnessConfigDialog';
 import { useRuntime } from './useRuntime';
-import { RuntimeConfigDialog } from './RuntimeConfigDialog';
 
 const sessionLabels: Record<string, string> = {
   unconfigured: '待配置',
@@ -14,13 +14,14 @@ const sessionLabels: Record<string, string> = {
   disabled: '已停用',
   error: '运行异常',
 };
+// Harness-neutral phases from the adaptor contract.
 const phases: Record<string, string> = {
-  agent_start: '开始执行',
-  agent_settled: '本轮执行已停止',
+  turn_start: '开始执行',
+  turn_end: '本轮执行已停止',
   compaction_start: '开始压缩上下文',
   compaction_end: '上下文压缩结束',
-  auto_retry_start: '正在重试模型请求',
-  auto_retry_end: '模型请求重试结束',
+  retry_start: '正在重试模型请求',
+  retry_end: '模型请求重试结束',
   start: '开始',
   update: '进行中',
   end: '结束',
@@ -37,7 +38,15 @@ function grouped(events: ExecutionEvent[]) {
   return result;
 }
 
-export function RuntimePanel({ agent, messages }: { agent: Agent; messages: InboxItem[] }) {
+export function RuntimePanel({
+  agent,
+  harnessLabel = agent.harness,
+  messages,
+}: {
+  agent: Agent;
+  harnessLabel?: string;
+  messages: InboxItem[];
+}) {
   const {
     view,
     setView,
@@ -58,11 +67,11 @@ export function RuntimePanel({ agent, messages }: { agent: Agent; messages: Inbo
   const needsConfig = (view?.status ?? agent.session_status) === 'unconfigured';
   const running = ['idle', 'busy', 'compacting'].includes(view?.status ?? agent.session_status);
   return (
-    <section className="runtime-panel" aria-label="Pi 主会话">
+    <section className="runtime-panel" aria-label={`${harnessLabel} 主会话`}>
       <div className="runtime-heading">
         <div>
           <h2>
-            Pi 主会话{' '}
+            {harnessLabel} 主会话{' '}
             <span className={`badge ${view?.status === 'error' ? 'conflict' : ''}`}>
               {sessionLabels[view?.status ?? agent.session_status] ?? '读取中'}
             </span>
@@ -70,7 +79,7 @@ export function RuntimePanel({ agent, messages }: { agent: Agent; messages: Inbo
           <p>
             {view?.model
               ? `${view.model.provider} / ${view.model.id}`
-              : '模型与认证仅使用此 Agent 的 pi-config'}{' '}
+              : '模型与认证仅使用此 Agent 的私有配置'}{' '}
             {view?.thinking_level && `· 思考 ${view.thinking_level} `}· 队列 {view?.pending ?? 0}
           </p>
         </div>
@@ -96,18 +105,18 @@ export function RuntimePanel({ agent, messages }: { agent: Agent; messages: Inbo
         <div className="session-reference">
           <span>主会话 {view.session.session_id}</span>
           <code>{view.session.cwd}</code>
-          <code>{view.session.native_ref?.session_file ?? '首次输入持久化后生成会话文件'}</code>
+          <code>{view.session.history ?? '首次输入持久化后生成会话历史'}</code>
         </div>
       )}
       {needsConfig && (
         <p className="runtime-hint">
-          配置完成前消息保留在收件箱，暂不执行。打开运行配置填写模型、接口和 API Key，然后保存检查。
+          配置完成前消息保留在收件箱，暂不执行。打开运行配置完成必填项，然后保存检查。
         </p>
       )}
       {agent.enabled && view?.session && !needsConfig && (
         <p className="runtime-hint">
           {running
-            ? '模型和思考强度可在运行中修改；其他配置请先停用 Agent。'
+            ? '部分配置可在运行中修改；其他配置请先停用 Agent。'
             : '修改运行配置前请先停用 Agent；重新启用会恢复当前会话。'}
         </p>
       )}
@@ -190,8 +199,8 @@ export function RuntimePanel({ agent, messages }: { agent: Agent; messages: Inbo
         >
           <p>
             {recovery.action === 'retry'
-              ? '请先核对 Pi 历史和工具执行结果。重新投递可能重复执行已发生的操作。'
-              : '请确认已核对原输入及 Pi 历史。标记已接收将允许继续派发，不代表任务完成。'}
+              ? '请先核对会话历史和工具执行结果。重新投递可能重复执行已发生的操作。'
+              : '请确认已核对原输入及会话历史。标记已接收将允许继续派发，不代表任务完成。'}
           </p>
           <div className="message-content">{recovery.item.message.content}</div>
           {error && (
@@ -214,8 +223,10 @@ export function RuntimePanel({ agent, messages }: { agent: Agent; messages: Inbo
         </Modal>
       )}
       {editing && (
-        <RuntimeConfigDialog
+        <HarnessConfigDialog
           key={agent.agent_id}
+          harness={view?.session.harness ?? agent.harness}
+          label={harnessLabel}
           agentId={agent.agent_id}
           onClose={() => setEditing(false)}
           onSaved={(state) => {

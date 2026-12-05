@@ -214,12 +214,12 @@ func TestAdaptorEndToEnd(t *testing.T) {
 		t.Fatalf("init sqlite: %v %s", err, output)
 	}
 	clientURL, stopClient := startChild(t, exec.Command("node", filepath.Join(backend, "src/cmd/main.ts"), config), "Adaptor 已就绪：")
-	authJSON(t, clientURL, "POST", "/agents", "", map[string]string{"username": "human", "password": password}, 400)
-	added := authJSON(t, clientURL, "POST", "/agents", "", map[string]string{"username": "agent", "password": password}, 201)["agent"].(map[string]any)
-	if added["agent_id"] != agentID || added["token"] != nil {
+	authJSON(t, clientURL, "POST", "/agents", "", map[string]string{"username": "human", "password": password, "harness": "pi"}, 400)
+	added := authJSON(t, clientURL, "POST", "/agents", "", map[string]string{"username": "agent", "password": password, "harness": "pi"}, 201)["agent"].(map[string]any)
+	if added["agent_id"] != agentID || added["token"] != nil || added["harness"] != "pi" {
 		t.Fatal("incorrect or exposed Agent identity")
 	}
-	authJSON(t, clientURL, "POST", "/agents", "", map[string]string{"username": "agent", "password": password}, 409)
+	authJSON(t, clientURL, "POST", "/agents", "", map[string]string{"username": "agent", "password": password, "harness": "pi"}, 409)
 	state := func() string {
 		return authJSON(t, clientURL, "GET", "/agents", "", nil, 200)["agents"].([]any)[0].(map[string]any)["connection_state"].(string)
 	}
@@ -390,7 +390,7 @@ func TestAdaptorEndToEnd(t *testing.T) {
 	}))
 	defer modelServer.Close()
 	authJSON(t, clientURL, "PATCH", "/agents/"+agentID+"/runtime", "", map[string]any{
-		"harness": "pi", "config": map[string]string{"provider": "local-adaptor-test", "model": "local-model",
+		"config": map[string]string{"provider": "local-adaptor-test", "model": "local-model",
 			"base_url": modelServer.URL + "/v1", "api": "openai-completions", "api_key": "local-test-only",
 			"system_prompt": "You are a helpful assistant. Use the available tools to handle requests."},
 	}, 200)

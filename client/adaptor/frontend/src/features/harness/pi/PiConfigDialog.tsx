@@ -1,13 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { getRuntime, updateRuntime } from '../../api/runtime';
-import type {
-  MainSession,
-  ProviderOption,
-  RuntimeDetails,
-  ThinkingLevel,
-  UpdateRuntimeInput,
-} from '../../api/types';
-import { Modal } from '../../components/Modal';
+import { getRuntime, updateRuntime } from '../../../api/runtime';
+import type { RuntimeDetails } from '../../../api/types';
+import { Modal } from '../../../components/Modal';
+import { SystemPromptField, systemPromptError } from '../SystemPromptField';
+import type { ConfigDialogProps } from '../types';
+import type { PiConfig, PiConfigInput, PiOptions, ProviderOption, ThinkingLevel } from './types';
 
 const protocols = [
   ['openai-completions', 'OpenAI Chat Completions'],
@@ -25,16 +22,8 @@ function defaults(option: ProviderOption | undefined, model: string) {
   };
 }
 
-export function RuntimeConfigDialog({
-  agentId,
-  onSaved,
-  onClose,
-}: {
-  agentId: string;
-  onSaved: (state: MainSession) => void;
-  onClose: () => void;
-}) {
-  const [data, setData] = useState<RuntimeDetails>();
+export function PiConfigDialog({ agentId, onSaved, onClose }: ConfigDialogProps) {
+  const [data, setData] = useState<RuntimeDetails<PiConfig, PiOptions>>();
   const [provider, setProvider] = useState('');
   const [model, setModel] = useState('');
   const [baseUrl, setBaseUrl] = useState('');
@@ -51,18 +40,18 @@ export function RuntimeConfigDialog({
 
   useEffect(() => {
     const controller = new AbortController();
-    void getRuntime(agentId, controller.signal)
+    void getRuntime<PiConfig, PiOptions>(agentId, controller.signal)
       .then((value) => {
         if (controller.signal.aborted) return;
         setData(value);
-        const config = value.runtime.config;
+        const config = value.config;
         setProvider(config.provider ?? '');
         setModel(config.model ?? '');
         setExtensions(config.extensions?.join('\n') ?? '');
         setThinkingLevel(config.thinking_level);
         setPromptText(config.system_prompt);
         const preset = defaults(
-          value.model_options.find((option) => option.id === config.provider),
+          value.options.model_options.find((option) => option.id === config.provider),
           config.model ?? '',
         );
         setBaseUrl(preset.baseUrl);
@@ -75,10 +64,12 @@ export function RuntimeConfigDialog({
     return () => controller.abort();
   }, [agentId]);
 
-  const selectedProvider = data?.model_options.find((option) => option.id === provider.trim());
+  const selectedProvider = data?.options.model_options.find(
+    (option) => option.id === provider.trim(),
+  );
   const selectedModel = selectedProvider?.models.find((option) => option.id === model.trim());
-  const hotUpdate = data?.hot_update === true;
-  const availableModels = data?.available_models ?? [];
+  const hotUpdate = data?.live === true;
+  const availableModels = data?.options.available_models ?? [];
   const hasFields = !!(provider || model || baseUrl || apiType || apiKey || clearKey);
   function changeProvider(value: string) {
     setProvider(value);
@@ -88,7 +79,7 @@ export function RuntimeConfigDialog({
     setUrlEdited(false);
     setApiEdited(false);
     const preset = defaults(
-      data?.model_options.find((option) => option.id === value.trim()),
+      data?.options.model_options.find((option) => option.id === value.trim()),
       '',
     );
     setBaseUrl(preset.baseUrl);
@@ -109,15 +100,10 @@ export function RuntimeConfigDialog({
     setBusy(true);
     setError('');
     try {
-      if (!hotUpdate && !promptText.trim()) throw new Error('请填写系统提示词，不能为空');
-      if (
-        !hotUpdate &&
-        (promptText.includes('\0') || new TextEncoder().encode(promptText).length > 1048576)
-      ) {
-        throw new Error('系统提示词必须为有效文本，UTF-8 长度不能超过 1 MiB');
-      }
+      const promptError = hotUpdate ? null : systemPromptError(promptText);
+      if (promptError) throw new Error(promptError);
       const selection = { provider, model, thinking_level: thinkingLevel };
-      const config: UpdateRuntimeInput['config'] = hotUpdate
+      const config: PiConfigInput = hotUpdate
         ? selection
         : {
             provider,
@@ -137,18 +123,18 @@ export function RuntimeConfigDialog({
               .map((value) => value.trim())
               .filter(Boolean),
           };
-      const state = await updateRuntime(agentId, { harness: 'pi', config });
+      const state = await updateRuntime(agentId, { config: { ...config } });
       setApiKey('');
       onSaved(state);
     } catch (error) {
       setError(error instanceof Error ? error.message : '配置保存失败');
       if (hotUpdate) {
         try {
-          const value = await getRuntime(agentId);
+          const value = await getRuntime<PiConfig, PiOptions>(agentId);
           setData(value);
-          setProvider(value.runtime.config.provider ?? '');
-          setModel(value.runtime.config.model ?? '');
-          setThinkingLevel(value.runtime.config.thinking_level);
+          setProvider(value.config.provider ?? '');
+          setModel(value.config.model ?? '');
+          setThinkingLevel(value.config.thinking_level);
         } catch {
           /* Keep the original error if the runtime is unavailable. */
         }
@@ -197,7 +183,7 @@ export function RuntimeConfigDialog({
                 />
               )}
               <datalist id="runtime-providers">
-                {data?.model_options.map((option) => (
+                {data?.options.model_options.map((option) => (
                   <option key={option.id} value={option.id} />
                 ))}
               </datalist>
@@ -326,19 +312,12 @@ export function RuntimeConfigDialog({
             ))}
           </select>
           <small className="field-hint">实际强度以所选模型支持的范围为准。</small>
-          <label htmlFor="runtime-prompt-text">系统提示词</label>
-          <textarea
-            id="runtime-prompt-text"
-            className="system-prompt-text"
-            rows={7}
-            disabled={hotUpdate}
+          <SystemPromptField
             value={promptText}
-            onChange={(event) => setPromptText(event.target.value)}
-            placeholder="填写这个 Agent 的身份、职责和行为要求"
+            disabled={hotUpdate}
+            onChange={setPromptText}
+            hint="必填，保存后替换提示词主体。项目指令、Skills 和工作目录仍会追加。UTF-8 上限 1 MiB。"
           />
-          <small className="field-hint">
-            必填，保存后替换提示词主体。项目指令、Skills 和工作目录仍会追加。UTF-8 上限 1 MiB。
-          </small>
           <details className="runtime-advanced">
             <summary>目录与扩展</summary>
             <label htmlFor="runtime-cwd">工作目录</label>

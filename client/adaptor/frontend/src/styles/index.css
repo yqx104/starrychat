@@ -3,6 +3,7 @@
 @import "../app/layout.css";
 @import "../features/agents/AgentList.css";
 @import "../features/agents/AgentHeader.css";
+@import "../features/agents/AgentConnectDialog.css";
 @import "../features/inbox/InboxPanel.css";
 @import "./states.css";
 @import "../components/Modal.css";

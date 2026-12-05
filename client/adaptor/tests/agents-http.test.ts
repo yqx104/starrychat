@@ -13,6 +13,7 @@ import { Agents } from '../src/service/agents.ts';
 import { Connections } from '../src/service/connections.ts';
 import { Sessions } from '../src/service/sessions.ts';
 import { createApp } from '../src/http/server.ts';
+import { idleHarness } from './fixtures/harness.ts';
 
 test('agent HTTP routes preserve login, identity checks, enablement and safe responses', async t => {
   const directory = mkdtempSync(join(tmpdir(), 'adaptor-agents-http-'));
@@ -40,7 +41,7 @@ test('agent HTTP routes preserve login, identity checks, enablement and safe res
   });
   const config = { address: '127.0.0.1:0', adaptor_id: 'http-test', sqlite_path: path, agent_root: join(directory, 'agents'),
     im_base_url: `http://127.0.0.1:${imAddress.port}`, trigger_ws_url: `ws://127.0.0.1:${triggerAddress.port}` };
-  const sessions = new Sessions(store, config);
+  const sessions = new Sessions(store, config, [idleHarness()]);
   const connections = new Connections(store, config);
   const agents = new Agents(store, config, connections, sessions);
   const app = createApp(config, agents, sessions, () => store.checkHealth());
@@ -64,25 +65,29 @@ test('agent HTTP routes preserve login, identity checks, enablement and safe res
   };
   assert.deepEqual(await request('/healthz'), { status: 'ok' });
   assert.deepEqual(await request('/agents'), { agents: [] });
-  await request('/agents', 'POST', { username: 'a', password: 'wrong' }, 401);
+  assert.deepEqual(await request('/harnesses'), { harnesses: [{ id: 'idle', label: 'Idle idle' }] });
+  await request('/agents', 'POST', { username: 'a', password: 'fixture-password' }, 400);
+  await request('/agents', 'POST', { username: 'a', password: 'fixture-password', harness: 'unknown' }, 400);
+  await request('/agents', 'POST', { username: 'a', password: 'wrong', harness: 'idle' }, 401);
   assert.equal(existsSync(config.agent_root), false, 'failed login must not create directories');
-  await request('/agents', 'POST', { username: '../escape', password: 'fixture-password' }, 400);
+  await request('/agents', 'POST', { username: '../escape', password: 'fixture-password', harness: 'idle' }, 400);
   assert.equal(store.agents().length, 0);
   const root = config.agent_root;
   config.agent_root = join(directory, 'blocked'); writeFileSync(config.agent_root, 'not a directory');
-  await request('/agents', 'POST', { username: 'a', password: 'fixture-password' }, 500);
+  await request('/agents', 'POST', { username: 'a', password: 'fixture-password', harness: 'idle' }, 500);
   assert.equal(store.agents().length, 0, 'directory failure must not save a partially connected Agent');
   assert.equal(connected, 0);
   config.agent_root = root;
-  const created = await request('/agents', 'POST', { username: 'a', password: 'fixture-password' }, 201);
-  assert.equal(created.agent.agent_id, 'a'); assert.equal(created.agent.enabled, true);
-  assert.deepEqual(readdirSync(join(root, 'a')).sort(), ['sessions', 'workspace']);
+  const created = await request('/agents', 'POST', { username: 'a', password: 'fixture-password', harness: 'idle' }, 201);
+  assert.equal(created.agent.agent_id, 'a'); assert.equal(created.agent.enabled, true); assert.equal(created.agent.harness, 'idle');
+  assert.equal(store.session('a')!.harness, 'idle', 'the harness is fixed when the Agent is connected');
+  assert.deepEqual(readdirSync(join(root, 'a')).sort(), ['idle-data', 'workspace']);
   writeFileSync(join(root, 'a', 'workspace', 'keep.txt'), 'existing work');
   assert.equal((await request('/agents/a/runtime')).directories.cwd, join(root, 'a', 'workspace'));
   for (let i = 0; i < 120 && connections.status('a').connection_state !== 'online'; i++) await delay(25);
   assert.equal(connections.status('a').connection_state, 'online');
   assert.equal(store.agent('a')!.token, 'private-renewed-token');
-  await request('/agents', 'POST', { username: 'a', password: 'fixture-password' }, 409);
+  await request('/agents', 'POST', { username: 'a', password: 'fixture-password', harness: 'idle' }, 409);
   await request('/agents/a/reauthenticate', 'POST', { username: 'other', password: 'fixture-password' }, 409);
   assert.equal(store.agent('a')!.token, 'private-renewed-token');
   assert.equal(connected, 1);

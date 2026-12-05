@@ -5,7 +5,6 @@ import { login } from '../clients/im.ts';
 import { Store } from '../repository/store.ts';
 import { Connections } from './connections.ts';
 import { Sessions } from './sessions.ts';
-import { prepareAgentDirectories } from './directories.ts';
 
 export class Agents {
   private store: Store;
@@ -24,21 +23,24 @@ export class Agents {
   }
 
   view(id: string) {
-    return { ...publicAgent(this.require(id)), ...this.connections.status(id), session_status: this.sessions.view(id).status };
+    const session = this.sessions.view(id);
+    return { ...publicAgent(this.require(id)), ...this.connections.status(id), harness: session.session.harness, session_status: session.status };
   }
 
   list() { return this.store.agents().map(agent => this.view(agent.agent_id)); }
 
-  async connect(username: string, password: string, id?: string) {
+  // A new Agent chooses its harness here; reauthentication keeps the existing one.
+  async connect(username: string, password: string, id?: string, harnessId?: unknown) {
     if (id) this.require(id);
+    const harness = id ? undefined : this.sessions.harness(harnessId);
     const account = await login(this.config.im_base_url, username, password);
-    if (id) {
+    if (!harness) {
       if (account.agent_id !== id) throw new APIError(409, 'IDENTITY_MISMATCH', '必须使用同一个 Agent 账号');
-      this.store.credentials(id, account.token, account.expires_at, account.name, account.username);
+      this.store.credentials(account.agent_id, account.token, account.expires_at, account.name, account.username);
     } else {
       if (this.store.agent(account.agent_id)) throw new APIError(409, 'ALREADY_EXISTS', '该 Agent 已接入');
-      prepareAgentDirectories(this.config, account.agent_id);
-      this.store.add(account);
+      const { cwd } = this.sessions.prepare(account.agent_id, harness);
+      this.store.add(account, harness.info.id, cwd);
     }
     this.connections.restart(account.agent_id);
     if (!id) void this.sessions.reconcile(account.agent_id);

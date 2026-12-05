@@ -1,6 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { AuthOperationOptions, Credential, CredentialStore } from '@earendil-works/pi-ai';
-import type { CredentialConnection } from '@starrychat/adaptor-contracts';
+import type { CredentialConnection } from '../model/types.ts';
 import { ConfigurationError } from '../model/errors.ts';
 
 // Used only for Pi's models.json compatibility fields; auth_json keys are already literal.

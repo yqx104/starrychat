@@ -1,4 +1,4 @@
-export { ConfigurationError, InputError, errorMessage } from './errors.ts';
+export { ConfigurationError, RestartRequiredError, InputError, errorMessage } from './errors.ts';
 
 export interface McpConnection { name: string; url: string; headers?: Record<string, string> }
 export interface Input { id: number; text: string }
@@ -9,21 +9,28 @@ export interface SessionState {
   // JSON-serializable, owned and interpreted exclusively by the harness.
   nativeRef: unknown;
   status: 'idle' | 'busy' | 'compacting';
-  pending: number; model: { provider: string; id: string } | null;
+  pending: number; model: { id: string; provider?: string } | null;
   thinkingLevel?: string;
 }
+// Harness-neutral activity phases; each harness maps its native event names onto them.
+export type ActivityPhase = 'turn_start' | 'turn_end' | 'compaction_start' | 'compaction_end' | 'retry_start' | 'retry_end';
+export type ToolPhase = 'start' | 'update' | 'end';
 export interface SessionEvent {
   type: 'text' | 'tool' | 'queue' | 'activity' | 'error' | 'state';
-  text?: string; tool?: string; phase?: string; pending?: number; state?: SessionState;
+  text?: string; tool?: string; phase?: ActivityPhase | ToolPhase; pending?: number; state?: SessionState;
   fatal?: boolean;
 }
-export interface RuntimeSelection { provider?: string; model?: string; thinking_level?: string }
-export interface AvailableModel { provider: string; id: string; name: string }
-export interface SelectionUpdate {
+export interface LiveConfig {
+  // Harness form values reported by the running instance; they override the stored values.
+  config: Record<string, unknown>;
+  // Safe metadata for the harness form, never credentials.
+  options: Record<string, unknown>;
+}
+export interface LiveConfigUpdate {
   state: SessionState;
   // Effective configuration for restart, excluding credentials and the system prompt.
   settings: unknown;
-  // Native commands are not atomic: a rejected command may leave a partial update.
+  // Native commands may not be atomic: a rejected command may leave a partial update.
   error?: string;
 }
 export interface Session {
@@ -33,41 +40,65 @@ export interface Session {
   sendInput(input: Input): Promise<Receipt>;
   onEvent(listener: (event: SessionEvent) => void): () => void;
   getState(): Promise<SessionState>;
-  getAvailableModels?(): Promise<AvailableModel[]>;
-  updateSelection?(selection: RuntimeSelection): Promise<SelectionUpdate>;
+  // Optional live reconfiguration. The harness decides which fields apply without a restart:
+  // invalid values throw ConfigurationError, other fields throw RestartRequiredError.
+  readLiveConfig?(): Promise<LiveConfig>;
+  applyLiveConfig?(input: unknown): Promise<LiveConfigUpdate>;
   abort(): Promise<void>;
   close(): Promise<void>;
   // May run after close(). Return only IDs proven durable; omitted IDs remain uncertain.
   recoverInputs(inputs: Input[]): Promise<Set<number>>;
 }
 
-export interface AgentContext { root: string; cwd: string }
+export interface HarnessContext {
+  agentId: string;
+  // Adaptor-owned Agent directory. A harness keeps its private files beneath it.
+  root: string;
+  // Adaptor-owned working directory.
+  cwd: string;
+}
 export interface StoredConfiguration {
+  // Harness-owned settings.
   settings: unknown;
+  // Harness-owned secrets keyed by entry; never returned to the browser.
   auth: Record<string, unknown>;
   systemPrompt: string | null;
 }
-export interface CredentialConnection { url: string; token: string }
-export interface OpenConfig extends AgentContext {
-  sessionDir: string; settings: unknown; nativeRef: unknown; allowCreate: boolean;
-  systemPrompt: string | null;
-  credentials?: CredentialConnection;
-  mcpServers?: McpConnection[];
+// Scoped to one session instance and revoked when it closes. Writes merge a single entry atomically.
+export interface SecretStore {
+  snapshot(): Record<string, unknown>;
+  set(key: string, value: unknown): void;
 }
-export interface RuntimeConfiguration {
-  config: unknown;
+export interface SessionConfig extends HarnessContext {
+  // Adaptor main session ID, stable across restarts.
+  sessionId: string;
+  settings: unknown; nativeRef: unknown; allowCreate: boolean;
+  systemPrompt: string | null;
+}
+export interface OpenConfig extends SessionConfig {
+  secrets: SecretStore;
+  mcpServers: McpConnection[];
+}
+export interface ConfigView {
+  config: Record<string, unknown>;
+  // Safe metadata for the harness form, never credentials.
+  options: Record<string, unknown>;
   directories: Record<string, string>;
   configuration_issue: string | null;
-  // Safe metadata for the harness-specific configuration form, never credentials.
-  [key: string]: unknown;
 }
+export interface HarnessInfo { id: string; label: string }
+export interface SessionDisplay { history: string | null }
 export interface Harness {
-  readonly id: string;
-  readConfig(context: AgentContext, stored: StoredConfiguration): RuntimeConfiguration;
+  readonly info: HarnessInfo;
+  // Create private directories when the Agent is connected or reconfigured.
+  prepare(context: HarnessContext): void;
+  readConfig(context: HarnessContext, stored: StoredConfiguration): ConfigView;
   // Pure validation runs before lifecycle checks; saving runs only after edits are allowed.
   validateConfig(input: unknown): void;
-  saveConfig(context: AgentContext, input: unknown, stored: StoredConfiguration): StoredConfiguration;
+  saveConfig(context: HarnessContext, input: unknown, stored: StoredConfiguration): StoredConfiguration;
   // Check stored configuration/reference against the assigned directories without writing files.
-  validateSession(config: OpenConfig): void;
+  validateSession(config: SessionConfig): void;
   createSession(config: OpenConfig): Session;
+  // Display-only summary of a native reference. Must not throw.
+  describeSession(nativeRef: unknown): SessionDisplay;
 }

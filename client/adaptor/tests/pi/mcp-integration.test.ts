@@ -7,16 +7,16 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
-import { Store } from '../src/repository/store.ts';
-import { Sessions } from '../src/service/sessions.ts';
-import { Dispatcher } from '../src/service/dispatch.ts';
-import { Connections } from '../src/service/connections.ts';
-import { Agents } from '../src/service/agents.ts';
-import { ImMcp } from '../src/service/im-mcp.ts';
-import { createApp } from '../src/http/server.ts';
-import { createHarnesses } from '../src/clients/harnesses.ts';
+import { Store } from '../../src/repository/store.ts';
+import { Sessions } from '../../src/service/sessions.ts';
+import { Dispatcher } from '../../src/service/dispatch.ts';
+import { Connections } from '../../src/service/connections.ts';
+import { Agents } from '../../src/service/agents.ts';
+import { ImMcp } from '../../src/service/im-mcp.ts';
+import { createApp } from '../../src/http/server.ts';
+import { createHarnesses } from '../../src/cmd/harnesses.ts';
 import { piDirectories } from '@starrychat/pi-adaptor';
-import { prepareAgentDirectories } from '../src/service/directories.ts';
+import { prepareAgentDirectories } from '../../src/service/directories.ts';
 
 const agent = '01900000-0000-7000-8000-000000000011';
 const other = '01900000-0000-7000-8000-000000000012';
@@ -76,7 +76,7 @@ test('real Pi loads private MCP configuration, reads IM context, sends a quoted 
   const modelAddress = model.address(); const imAddress = im.address();
   assert(modelAddress && typeof modelAddress === 'object'); assert(imAddress && typeof imAddress === 'object');
   const dbPath = join(root, 'adaptor.sqlite'); const db = new DatabaseSync(dbPath);
-  db.exec(readFileSync(new URL('../sql/schema.sql', import.meta.url), 'utf8')); db.close();
+  db.exec(readFileSync(new URL('../../sql/schema.sql', import.meta.url), 'utf8')); db.close();
   const store = new Store(dbPath);
   const config = { address: '127.0.0.1:0', adaptor_id: 'pi-mcp-test', sqlite_path: dbPath, agent_root: join(root, 'agents'),
     im_base_url: `http://127.0.0.1:${imAddress.port}`, trigger_ws_url: 'ws://127.0.0.1:9' };
@@ -89,11 +89,11 @@ test('real Pi loads private MCP configuration, reads IM context, sends a quoted 
   } } };
   const settings = { defaultProvider: 'local-mcp-test', defaultModel: 'local-model',
     retry: { enabled: false }, compaction: { enabled: false } };
-  store.add({ agent_id: agent, name: 'Pi MCP', username: 'pi-mcp', token: 'private-im-credential', expires_at: Date.now() + 3600000 });
-  store.configure(agent, 'pi', directories.cwd, { settings: { settings, models, extensions: [] },
+  store.add({ agent_id: agent, name: 'Pi MCP', username: 'pi-mcp', token: 'private-im-credential', expires_at: Date.now() + 3600000 }, 'pi', directories.cwd);
+  store.configure(agent, { settings: { settings, models, extensions: [] },
     auth: { 'local-mcp-test': { type: 'api_key', key: 'private-model-credential' } }, systemPrompt: 'Use the available tools and IM MCP to complete the user request.' });
   const mcp = new ImMcp(store, config);
-  const sessions = new Sessions(store, config, createHarnesses(config), id => [mcp.connection(id)]);
+  const sessions = new Sessions(store, config, createHarnesses(config, root), id => [mcp.connection(id)]);
   const connections = new Connections(store, config);
   const agents = new Agents(store, config, connections, sessions);
   const dispatcher = new Dispatcher(store, sessions); sessions.onReady = id => dispatcher.wake(id);
@@ -123,10 +123,10 @@ test('real Pi loads private MCP configuration, reads IM context, sends a quoted 
   for (const secret of [localCredential, 'private-im-credential', 'private-model-credential']) {
     assert(!JSON.stringify({ requests, view, events, config: await sessions.runtimeConfig(agent) }).includes(secret));
   }
-  const nativeId = view.session!.native_ref!.session_id;
+  const nativeId = JSON.parse(store.session(agent)!.native_ref_json!).session_id;
   store.enable(agent, false); await sessions.reconcile(agent);
   store.enable(agent, true); await sessions.reconcile(agent);
-  assert.equal(sessions.view(agent).session!.native_ref!.session_id, nativeId);
+  assert.equal(JSON.parse(store.session(agent)!.native_ref_json!).session_id, nativeId);
   assert.equal(mcp.connection(agent).headers.Authorization.split(' ')[1], localCredential);
   receive('01900000-0000-7000-8000-000000000016', 'Confirm the earlier IM reply.'); dispatcher.wake(agent);
   for (let i = 0; i < 400 && !(requests.length >= 4 && sessions.view(agent).status === 'idle'); i++) await delay(25);

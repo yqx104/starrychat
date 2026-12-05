@@ -7,18 +7,19 @@ import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test, type TestContext } from 'node:test';
-import { Store } from '../src/repository/store.ts';
-import type { Delivery } from '../src/model/types.ts';
+import { Store } from '../../src/repository/store.ts';
+import type { Delivery } from '../../src/model/types.ts';
 import { piDirectories } from '@starrychat/pi-adaptor';
-import { Sessions } from '../src/service/sessions.ts';
-import { prepareAgentDirectories } from '../src/service/directories.ts';
-import { Dispatcher } from '../src/service/dispatch.ts';
-import { Connections } from '../src/service/connections.ts';
-import { Agents } from '../src/service/agents.ts';
-import { createApp } from '../src/http/server.ts';
+import { Sessions } from '../../src/service/sessions.ts';
+import { createHarnesses } from '../../src/cmd/harnesses.ts';
+import { prepareAgentDirectories } from '../../src/service/directories.ts';
+import { Dispatcher } from '../../src/service/dispatch.ts';
+import { Connections } from '../../src/service/connections.ts';
+import { Agents } from '../../src/service/agents.ts';
+import { createApp } from '../../src/http/server.ts';
 
-const schema = readFileSync(new URL('../sql/schema.sql', import.meta.url), 'utf8');
-const cliPath = fileURLToPath(new URL('../../pi-adaptor/tests/fixtures/rpc.mjs', import.meta.url));
+const schema = readFileSync(new URL('../../sql/schema.sql', import.meta.url), 'utf8');
+const cliPath = fileURLToPath(new URL('../../../pi-adaptor/tests/fixtures/rpc.mjs', import.meta.url));
 async function until(condition: () => boolean, description = 'condition') {
   for (let i = 0; i < 200; i++) { if (condition()) return; await delay(25); }
   assert.fail(`Timeout: ${description}`);
@@ -34,23 +35,24 @@ function setup(t: TestContext) {
   const db = new DatabaseSync(path); db.exec(schema); db.close();
   const store = new Store(path);
   const config = { address: '127.0.0.1:4183', im_base_url: 'http://127.0.0.1:9', trigger_ws_url: 'ws://127.0.0.1:9',
-    adaptor_id: 'fixture', sqlite_path: path, agent_root: join(directory, 'agents'), pi_cli_path: cliPath };
-  const sessions = new Sessions(store, config);
+    adaptor_id: 'fixture', sqlite_path: path, agent_root: join(directory, 'agents'), harnesses: { pi: { cli_path: cliPath } } };
+  const harnesses = createHarnesses(config, directory);
+  const sessions = new Sessions(store, config, harnesses);
   const dispatcher = new Dispatcher(store, sessions); sessions.onReady = id => dispatcher.wake(id);
   const connections = new Connections(store, config, id => dispatcher.wake(id));
   t.after(async () => { connections.close(); dispatcher.stop(); await sessions.close(); await dispatcher.drain(); store.close(); rmSync(directory, { recursive: true, force: true }); });
   const add = (id: string, fixture = {}) => {
     const { cwd, pi_config_dir } = piDirectories(prepareAgentDirectories(config, id));
     writeFileSync(join(cwd, 'fixture.json'), JSON.stringify(fixture));
-    store.add({ agent_id: id, username: id, name: id, token: 'private-im-token', expires_at: Date.now() + 3600000 });
-    store.configure(id, 'pi', cwd, { settings: { settings: { defaultProvider: 'fixture', defaultModel: 'fixture' }, models: {}, extensions: [] },
+    store.add({ agent_id: id, username: id, name: id, token: 'private-im-token', expires_at: Date.now() + 3600000 }, 'pi', cwd);
+    store.configure(id, { settings: { settings: { defaultProvider: 'fixture', defaultModel: 'fixture' }, models: {}, extensions: [] },
       auth: {}, systemPrompt: 'fixture prompt' });
     return cwd;
   };
   const inputs = (id: string) => store.inbox(id, Number.MAX_SAFE_INTEGER, 100).messages;
   const commands = (id: string) => readFileSync(join(config.agent_root, id, 'workspace', 'commands.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
   const prompts = (id: string) => commands(id).filter(command => command.type === 'prompt');
-  return { directory, store, sessions, dispatcher, connections, config, add, inputs, commands, prompts };
+  return { directory, store, sessions, dispatcher, connections, config, harnesses, add, inputs, commands, prompts };
 }
 
 test('sessions dispatch concurrently, preserve per-session order/provenance and deduplicate wakeups', async t => {
@@ -80,7 +82,7 @@ test('disable stops dispatch; late replies cannot overwrite recovery; re-enable 
   f.sessions.startAll(); f.dispatcher.start();
   await until(() => f.inputs('a')[1].state === 'sending');
   // Wait until the subprocess actually persisted the input, but before its delayed response.
-  await until(() => f.sessions.view('a').session?.native_ref?.session_file != null);
+  await until(() => f.sessions.view('a').session.history != null);
   const original = f.store.session('a')!;
   f.store.enable('a', false); await f.sessions.reconcile('a');
   assert.equal(f.inputs('a')[1].state, 'accepted', 'persisted input can be reconciled without replay');
@@ -101,7 +103,7 @@ test('uncertain input blocks only its session and survives backend restart until
   await until(() => f.inputs('b')[0].state === 'accepted');
   assert.equal(f.inputs('a')[0].state, 'pending'); assert.equal(f.prompts('a').length, 1);
   f.dispatcher.stop(); await f.sessions.close(); await f.dispatcher.drain();
-  const restarted = new Sessions(f.store, f.config); const dispatch = new Dispatcher(f.store, restarted);
+  const restarted = new Sessions(f.store, f.config, f.harnesses); const dispatch = new Dispatcher(f.store, restarted);
   restarted.onReady = id => dispatch.wake(id);
   restarted.startAll(); dispatch.start();
   await until(() => restarted.view('a').status === 'error');
@@ -173,14 +175,18 @@ test('runtime HTTP API enforces config lifecycle, exposes safe events and valida
     const data = await response.json() as any; assert.equal(response.status, want, JSON.stringify(data)); return data;
   };
   await f.sessions.reconcile('a');
-  const runtime = (await request('/agents/a/runtime')).runtime;
+  assert.deepEqual(await request('/harnesses'), { harnesses: [{ id: 'pi', label: 'Pi' }] });
+  const details = await request('/agents/a/runtime');
+  assert.equal(details.harness, 'pi'); assert.equal(details.live, true);
+  const runtime = { config: details.config };
   const beforeConfig = f.store.session('a');
   await request('/agents/a/runtime', 'PATCH', { ...runtime, cwd: f.directory }, 400);
-  await request('/agents/a/runtime', 'PATCH', { ...runtime, config: { pi_config_dir: f.directory } }, 400);
-  await request('/agents/a/runtime', 'PATCH', { ...runtime, config: { provider: 'only-provider' } }, 400);
+  await request('/agents/a/runtime', 'PATCH', { ...runtime, harness: 'pi' }, 400);
+  await request('/agents/a/runtime', 'PATCH', { config: { pi_config_dir: f.directory } }, 400);
+  await request('/agents/a/runtime', 'PATCH', { config: { provider: 'only-provider' } }, 400);
   assert.deepEqual(f.store.session('a'), beforeConfig);
   await request('/agents/a/runtime', 'PATCH', runtime, 409);
-  await request('/agents/a/runtime', 'PATCH', { ...runtime, config: { api_key: 'should-not-be-stored' } }, 400);
+  await request('/agents/a/runtime', 'PATCH', { config: { api_key: 'should-not-be-stored' } }, 400);
   f.store.receive(delivery('a', 'show-output')); f.dispatcher.start();
   await until(() => f.inputs('a')[0].state === 'accepted');
   const sessionId = f.store.session('a')!.session_id;
@@ -210,12 +216,12 @@ const hotModels = [
   { provider: 'fixture', id: 'fixture', name: 'First', headers: { authorization: 'must-not-be-exposed' } },
   { provider: 'other', id: 'second', name: 'Second' },
 ];
-const hotSelection = { harness: 'pi', config: { provider: 'other', model: 'second', thinking_level: 'high' } };
+const hotSelection = { config: { provider: 'other', model: 'second', thinking_level: 'high' } };
 
 test('runtime HTTP hot switches a busy session and persists effective state without overwriting credentials', async t => {
   const f = setup(t); f.add('a', { models: hotModels, modelDelayMs: 100, thinkingClamp: 'low' });
   const previous = f.store.configuration('a');
-  f.store.configure('a', 'pi', f.store.session('a')!.cwd, { ...previous,
+  f.store.configure('a', { ...previous,
     settings: { ...(previous.settings as any), settings: { ...(previous.settings as any).settings, retry: { enabled: false } } } });
   const configuration = f.store.configuration('a');
   await f.sessions.reconcile('a');
@@ -228,8 +234,8 @@ test('runtime HTTP hot switches a busy session and persists effective state with
   const address = server.address(); assert(address && typeof address === 'object');
   const url = `http://127.0.0.1:${address.port}/agents/a/runtime`;
   const options = await (await fetch(url)).json() as any;
-  assert.equal(options.hot_update, true);
-  assert.deepEqual(options.available_models, hotModels.map(({ provider, id, name }) => ({ provider, id, name })));
+  assert.equal(options.live, true);
+  assert.deepEqual(options.options.available_models, hotModels.map(({ provider, id, name }) => ({ provider, id, name })));
   assert(!JSON.stringify(options).includes('must-not-be-exposed'));
   const update = fetch(url, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(hotSelection) });
   await until(() => f.commands('a').some(command => command.type === 'set_model'));
@@ -245,7 +251,7 @@ test('runtime HTTP hot switches a busy session and persists effective state with
   assert.deepEqual(saved.auth.other, rotated); assert.equal(saved.systemPrompt, configuration.systemPrompt);
   assert.deepEqual(saved.settings, { ...(configuration.settings as any), settings: { ...(configuration.settings as any).settings,
     defaultProvider: 'other', defaultModel: 'second', defaultThinkingLevel: 'low' } });
-  assert.equal((await (await fetch(url)).json() as any).runtime.config.thinking_level, 'low');
+  assert.equal((await (await fetch(url)).json() as any).config.thinking_level, 'low');
   f.store.enable('a', false); await f.sessions.reconcile('a');
   f.store.enable('a', true); await f.sessions.reconcile('a');
   assert.deepEqual(f.sessions.view('a').model, result.model); assert.equal(f.sessions.view('a').thinking_level, 'low');
@@ -259,12 +265,12 @@ test('hot updates reject new models and other fields, and concurrent saves follo
     { provider: 'new', model: 'new' }, { provider: '', model: '' }, { provider: 'fixture' }, { thinking_level: 'invalid' }, {},
     ...Object.entries({ system_prompt: 'new prompt', extensions: [], base_url: '', api: '', api_key: 'secret', clear_api_key: true })
       .map(([key, value]) => ({ ...hotSelection.config, [key]: value })),
-  ]) await assert.rejects(f.sessions.configure('a', { harness: 'pi', config }), /运行中|同时填写|思考强度无效/);
+  ]) await assert.rejects(f.sessions.configure('a', { config }), /运行中|同时填写|思考强度无效/);
   assert.deepEqual(f.store.configuration('a'), before); assert(f.sessions.current('a'));
   assert(!f.commands('a').some(command => command.type.startsWith('set_')));
   await Promise.all([
     f.sessions.configure('a', hotSelection),
-    f.sessions.configure('a', { harness: 'pi', config: { thinking_level: 'minimal' } }),
+    f.sessions.configure('a', { config: { thinking_level: 'minimal' } }),
   ]);
   assert.deepEqual(f.commands('a').filter(command => command.type.startsWith('set_')).map(command => [command.type, command.level]),
     [['set_model', undefined], ['set_thinking_level', 'high'], ['set_thinking_level', 'minimal']]);
@@ -281,7 +287,7 @@ test('native rejections persist actual state, including failures after a partial
       : { provider: 'other', model: 'second', thinking_level: 'low' };
     const saved = (f.store.configuration('a').settings as any).settings;
     assert.deepEqual([saved.defaultProvider, saved.defaultModel, saved.defaultThinkingLevel], Object.values(effective));
-    const current = (await f.sessions.runtimeConfig('a')).runtime.config as any;
+    const current = (await f.sessions.runtimeConfig('a')).config as any;
     for (const [key, value] of Object.entries(effective)) assert.equal(current[key], value);
   });
 });
@@ -313,7 +319,7 @@ test('changing agent_root refuses to silently replace existing paths or history'
   const record = f.store.session('a')!;
   const ref = JSON.parse(record.native_ref_json!);
   const before = readFileSync(ref.session_file);
-  const moved = new Sessions(f.store, { ...f.config, agent_root: join(f.directory, 'new-root') });
+  const moved = new Sessions(f.store, { ...f.config, agent_root: join(f.directory, 'new-root') }, f.harnesses);
   t.after(() => moved.close());
   await moved.reconcile('a');
   assert.equal(moved.view('a').status, 'error');
@@ -321,7 +327,7 @@ test('changing agent_root refuses to silently replace existing paths or history'
   assert.deepEqual(f.store.session('a'), record);
   assert.deepEqual(readFileSync(ref.session_file), before);
   f.store.enable('a', false);
-  await assert.rejects(moved.configure('a', { harness: 'pi', config: {} }), /迁移/);
+  await assert.rejects(moved.configure('a', { config: {} }), /迁移/);
   await moved.close();
   assert.equal(existsSync(join(f.directory, 'new-root')), false, 'invalid layout must not create empty history directories');
   assert.deepEqual(f.store.session('a'), record);

@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { RuntimeConfigDialog } from '../src/features/runtime/RuntimeConfigDialog';
+import { PiConfigDialog } from '../src/features/harness/pi/PiConfigDialog';
 import { mia, mockApi, runtime, session } from './fixtures';
 import { RuntimePanel } from '../src/features/runtime/RuntimePanel';
 
@@ -12,7 +12,7 @@ describe('runtime configuration', () => {
       if (options.method === 'PATCH') save();
     });
     const user = userEvent.setup();
-    render(<RuntimeConfigDialog agentId="mia-id" onSaved={() => {}} onClose={() => {}} />);
+    render(<PiConfigDialog agentId="mia-id" onSaved={() => {}} onClose={() => {}} />);
     await screen.findByDisplayValue('model-a');
     for (const text of ['', ' \n\t', '你'.repeat(349526)]) {
       fireEvent.change(screen.getByLabelText('系统提示词'), { target: { value: text } });
@@ -36,7 +36,7 @@ describe('runtime configuration', () => {
     });
     const onSaved = vi.fn();
     const user = userEvent.setup();
-    render(<RuntimeConfigDialog agentId="mia-id" onSaved={onSaved} onClose={() => {}} />);
+    render(<PiConfigDialog agentId="mia-id" onSaved={onSaved} onClose={() => {}} />);
     await screen.findByDisplayValue('model-a');
     expect(screen.getByLabelText(/^API Key/)).toHaveProperty('value', '');
     expect(screen.queryByRole('option', { name: 'Pi 默认' })).toBeNull();
@@ -49,7 +49,6 @@ describe('runtime configuration', () => {
     await user.click(screen.getByRole('button', { name: '保存并检查' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith(session));
     expect(saved).toEqual({
-      harness: 'pi',
       config: {
         provider: 'custom',
         model: 'model-a',
@@ -71,7 +70,7 @@ describe('runtime configuration', () => {
       }
     });
     const user = userEvent.setup();
-    render(<RuntimeConfigDialog agentId="mia-id" onSaved={() => {}} onClose={() => {}} />);
+    render(<PiConfigDialog agentId="mia-id" onSaved={() => {}} onClose={() => {}} />);
     await screen.findByDisplayValue('model-a');
     await user.click(screen.getByRole('checkbox', { name: '保存时清除这个 Provider 的 API Key' }));
     expect(screen.getByLabelText(/^API Key/)).toHaveProperty('disabled', true);
@@ -89,7 +88,7 @@ describe('runtime configuration', () => {
         });
     });
     const user = userEvent.setup();
-    render(<RuntimeConfigDialog agentId="mia-id" onSaved={onSaved} onClose={() => {}} />);
+    render(<PiConfigDialog agentId="mia-id" onSaved={onSaved} onClose={() => {}} />);
     await screen.findByDisplayValue('model-a');
     await user.click(screen.getByRole('button', { name: '保存并检查' }));
     expect(await screen.findByRole('alert')).toHaveProperty('textContent', '请先停用 Agent');
@@ -112,16 +111,19 @@ describe('runtime configuration', () => {
       }
       return {
         ...runtime,
-        hot_update: true,
-        available_models: [
-          { provider: 'custom', id: 'model-a', name: 'A' },
-          { provider: 'other', id: 'model-b', name: 'B' },
-        ],
+        live: true,
+        options: {
+          ...runtime.options,
+          available_models: [
+            { provider: 'custom', id: 'model-a', name: 'A' },
+            { provider: 'other', id: 'model-b', name: 'B' },
+          ],
+        },
       };
     });
     const onSaved = vi.fn();
     const user = userEvent.setup();
-    render(<RuntimeConfigDialog agentId="mia-id" onSaved={onSaved} onClose={() => {}} />);
+    render(<PiConfigDialog agentId="mia-id" onSaved={onSaved} onClose={() => {}} />);
     await screen.findByRole('button', { name: '保存并应用' });
     for (const label of ['接口地址（Base URL）', /^API Key/, '接口类型', '系统提示词']) {
       expect(screen.getByLabelText(label)).toHaveProperty('disabled', true);
@@ -139,7 +141,6 @@ describe('runtime configuration', () => {
     await user.click(screen.getByRole('button', { name: '保存并应用' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith(updated));
     expect(saved).toEqual({
-      harness: 'pi',
       config: { provider: 'other', model: 'model-b', thinking_level: 'max' },
     });
   });
@@ -157,24 +158,24 @@ describe('runtime configuration', () => {
       }
       return {
         ...runtime,
-        hot_update: true,
-        available_models: [
-          { provider: 'custom', id: 'model-a', name: 'A' },
-          { provider: 'custom', id: 'model-b', name: 'B' },
-        ],
-        runtime: {
-          ...runtime.runtime,
-          config: {
-            ...runtime.runtime.config,
-            model: failed ? 'model-b' : 'model-a',
-            thinking_level: failed ? 'low' : 'medium',
-          },
+        live: true,
+        options: {
+          ...runtime.options,
+          available_models: [
+            { provider: 'custom', id: 'model-a', name: 'A' },
+            { provider: 'custom', id: 'model-b', name: 'B' },
+          ],
+        },
+        config: {
+          ...runtime.config,
+          model: failed ? 'model-b' : 'model-a',
+          thinking_level: failed ? 'low' : 'medium',
         },
       };
     });
     const onSaved = vi.fn();
     const user = userEvent.setup();
-    render(<RuntimeConfigDialog agentId="mia-id" onSaved={onSaved} onClose={() => {}} />);
+    render(<PiConfigDialog agentId="mia-id" onSaved={onSaved} onClose={() => {}} />);
     await screen.findByRole('button', { name: '保存并应用' });
     await user.selectOptions(screen.getByLabelText('Model'), 'model-b');
     await user.selectOptions(screen.getByLabelText('思考强度'), 'high');
@@ -192,9 +193,34 @@ describe('runtime configuration', () => {
         : undefined,
     );
     render(
-      <RuntimePanel agent={{ ...mia, enabled: true, session_status: 'busy' }} messages={[]} />,
+      <RuntimePanel
+        agent={{ ...mia, enabled: true, session_status: 'busy' }}
+        harnessLabel="Pi"
+        messages={[]}
+      />,
     );
     await screen.findByText(/思考 low/);
+    expect(screen.getByRole('region', { name: 'Pi 主会话' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '运行配置' })).toHaveProperty('disabled', false);
+  });
+
+  it('opens the form registered for the session harness and falls back for unknown harnesses', async () => {
+    const paths: string[] = [];
+    mockApi((path) => {
+      paths.push(path);
+      if (path.endsWith('/main-session'))
+        return { ...session, session: { ...session.session, harness: 'codex' } };
+    });
+    const user = userEvent.setup();
+    render(
+      <RuntimePanel agent={{ ...mia, harness: 'codex' }} harnessLabel="Codex" messages={[]} />,
+    );
+    await screen.findByText('主会话 session-id');
+    await user.click(screen.getByRole('button', { name: '运行配置' }));
+    const dialog = screen.getByRole('dialog', { name: 'Codex 运行配置' });
+    expect(dialog.textContent).toContain('尚未提供此运行器的配置界面');
+    expect(paths.some((path) => path.endsWith('/runtime'))).toBe(false);
+    await user.click(screen.getByRole('button', { name: '关闭' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });

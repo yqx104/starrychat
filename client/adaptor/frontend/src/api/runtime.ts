@@ -27,8 +27,11 @@ export function resolveInput(sessionId: string, inputId: number, action: Recover
     body: JSON.stringify({ action, confirmed: true }),
   });
 }
-export function getRuntime(agentId: string, signal?: AbortSignal) {
-  return api<RuntimeDetails>(`/agents/${agentId}/runtime`, { signal });
+export function getRuntime<TConfig = Record<string, unknown>, TOptions = Record<string, unknown>>(
+  agentId: string,
+  signal?: AbortSignal,
+) {
+  return api<RuntimeDetails<TConfig, TOptions>>(`/agents/${agentId}/runtime`, { signal });
 }
 export function updateRuntime(agentId: string, input: UpdateRuntimeInput) {
   return api<MainSession>(`/agents/${agentId}/runtime`, {

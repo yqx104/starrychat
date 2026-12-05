@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { getConfig, listAgents, setAgentEnabled } from '../../api/agents';
-import type { Agent, Config } from '../../api/types';
+import { getConfig, listAgents, listHarnesses, setAgentEnabled } from '../../api/agents';
+import type { Agent, Config, HarnessInfo } from '../../api/types';
 
 export function useAgents() {
   const [config, setConfig] = useState<Config>();
+  const [harnesses, setHarnesses] = useState<HarnessInfo[]>([]);
   const [agents, setAgents] = useState<Agent[]>([]);
   const [selected, setSelected] = useState<string>();
   const [loading, setLoading] = useState(true);
@@ -13,6 +14,9 @@ export function useAgents() {
     const controller = new AbortController();
     getConfig(controller.signal)
       .then(setConfig)
+      .catch(() => {});
+    listHarnesses(controller.signal)
+      .then((data) => setHarnesses(data.harnesses))
       .catch(() => {});
     const poll = async () => {
       try {
@@ -55,6 +59,7 @@ export function useAgents() {
   }
   return {
     config,
+    harnesses,
     agents,
     selected,
     setSelected,

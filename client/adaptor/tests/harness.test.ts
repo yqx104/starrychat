@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test, type TestContext } from 'node:test';
-import { ConfigurationError, type Harness, type Input, type OpenConfig, type SessionEvent } from '@starrychat/adaptor-contracts';
+import { ConfigurationError, RestartRequiredError, type Harness, type Input, type OpenConfig, type SessionEvent, type SessionState } from '@starrychat/adaptor-contracts';
 import { Store } from '../src/repository/store.ts';
 import { Sessions } from '../src/service/sessions.ts';
 import { Dispatcher } from '../src/service/dispatch.ts';
@@ -20,16 +20,18 @@ function fixture(t: TestContext) {
   const path = join(root, 'db.sqlite');
   const db = new DatabaseSync(path); db.exec(readFileSync(new URL('../sql/schema.sql', import.meta.url), 'utf8')); db.close();
   const store = new Store(path);
-  store.add({ agent_id: 'a', name: 'a', username: 'a', token: 'unused', expires_at: Date.now() + 3600000 });
   const config = { address: '127.0.0.1:4183', im_base_url: 'http://127.0.0.1:9', trigger_ws_url: 'ws://127.0.0.1:9',
     adaptor_id: 'test', sqlite_path: path, agent_root: join(root, 'agents') };
+  store.add({ agent_id: 'a', name: 'a', username: 'a', token: 'unused', expires_at: Date.now() + 3600000 }, 'fixture', join(config.agent_root, 'a', 'workspace'));
   const opened: OpenConfig[] = []; const sent: Input[] = []; const recovered: Input[][] = [];
   const durable = new Set<number>(); const listeners = new Set<(event: SessionEvent) => void>();
   let saves = 0; let closes = 0; let recoveryFails = false;
   const harness: Harness = {
-    id: 'fixture',
-    readConfig(context, settings) {
-      return { config: settings.settings ?? { flavour: 'default' }, directories: { cwd: context.cwd }, configuration_issue: null, choices: ['one', 'two'] };
+    info: { id: 'fixture', label: 'Fixture' },
+    prepare(context) { mkdirSync(join(context.root, 'fixture-data'), { recursive: true }); },
+    readConfig(context, stored) {
+      return { config: { ...(stored.settings as Record<string, unknown>) }, options: { choices: ['one', 'two'] },
+        directories: { cwd: context.cwd }, configuration_issue: null };
     },
     validateConfig(input) {
       if (!input || typeof (input as { flavour?: unknown }).flavour !== 'string') throw new ConfigurationError('flavour required');
@@ -38,11 +40,13 @@ function fixture(t: TestContext) {
     validateSession() {},
     createSession(options) {
       const nativeRef = options.nativeRef ?? { thread_key: 'opaque:thread', checkpoint: [7, 'v1'] };
-      const state = { nativeRef, status: 'idle' as const, pending: 0, model: null };
+      let state: SessionState = { nativeRef, status: 'idle', pending: 0, model: null };
       return {
         nativeRef,
         async open() {
           assert.deepEqual(JSON.parse(store.session('a')!.native_ref_json!), nativeRef, 'persist identity before starting the runtime');
+          if (!(options.settings as { choice?: string }).choice) throw new ConfigurationError('choose a flavour');
+          options.secrets.set('token', { opened: opened.length });
           opened.push(options); return state;
         },
         onEvent(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
@@ -57,15 +61,23 @@ function fixture(t: TestContext) {
           if (recoveryFails) throw new Error('native evidence unavailable');
           return new Set(inputs.filter(input => durable.has(input.id)).map(input => input.id));
         },
+        async readLiveConfig() { return { config: { flavour: 'live' }, options: { live_choices: ['x'] } }; },
+        async applyLiveConfig(input) {
+          const value = input as Record<string, unknown>;
+          if (Object.keys(value).some(key => key !== 'flavour')) throw new RestartRequiredError('fixture restart required');
+          state = { ...state, model: { id: String(value.flavour) } };
+          return { state, settings: { choice: value.flavour } };
+        },
         async abort() {},
         async close() { closes++; listeners.clear(); },
       };
     },
+    describeSession(nativeRef) { return { history: (nativeRef as { thread_key?: string } | null)?.thread_key ?? null }; },
   };
   const instances: Sessions[] = []; const dispatchers: Dispatcher[] = [];
   const mcp = [{ name: 'im', url: 'http://127.0.0.1:4183/mcp', headers: { Authorization: 'Bearer fixture' } }];
   const start = () => {
-    const sessions = new Sessions(store, config, [harness, { ...harness, id: 'other' }], () => mcp);
+    const sessions = new Sessions(store, config, [harness], () => mcp);
     const dispatcher = new Dispatcher(store, sessions); sessions.onReady = id => dispatcher.wake(id);
     instances.push(sessions); dispatchers.push(dispatcher);
     return { sessions, dispatcher };
@@ -81,7 +93,7 @@ function fixture(t: TestContext) {
     content: id, mentioned_agent_ids: [], quoted_message_id: null, created_at: Date.now(),
   } });
   const inbox = () => store.inbox('a', Number.MAX_SAFE_INTEGER, 100).messages;
-  return { root, store, harness, start, receive, inbox, opened, sent, recovered, mcp,
+  return { root, config, store, harness, start, receive, inbox, opened, sent, recovered, mcp,
     saves: () => saves, closes: () => closes,
     failRecovery: () => { recoveryFails = true; },
     emit: (event: SessionEvent) => { for (const listener of listeners) listener(event); } };
@@ -89,19 +101,32 @@ function fixture(t: TestContext) {
 
 test('shared scheduling delegates configuration and resumes opaque native references with ID-based recovery', async t => {
   const f = fixture(t); const { sessions, dispatcher } = f.start();
-  assert.equal((await sessions.runtimeConfig('a')).runtime.harness, 'fixture');
-  assert.deepEqual((await sessions.runtimeConfig('a')).choices, ['one', 'two']);
-  await sessions.configure('a', { harness: 'fixture', config: { flavour: 'one' } });
+  const initial = await sessions.runtimeConfig('a');
+  assert.equal(initial.harness, 'fixture'); assert.equal(initial.live, false);
+  assert.deepEqual(initial.options, { choices: ['one', 'two'] });
+  await sessions.configure('a', { config: { flavour: 'one' } });
   const original = f.store.session('a')!;
   assert.equal(original.harness, 'fixture'); assert.deepEqual(JSON.parse(original.config_json), { choice: 'one' });
+  assert.equal(f.opened[0].sessionId, original.session_id);
   assert.deepEqual(f.opened[0].mcpServers, f.mcp);
-  assert.deepEqual(readdirSync(join(f.root, 'agents', 'a')).sort(), ['sessions', 'workspace']);
-  await assert.rejects(sessions.configure('a', { harness: 'fixture', config: {} }), /flavour required/);
-  await assert.rejects(sessions.configure('a', { harness: 'fixture', config: { flavour: 'two' } }), /先停用/);
-  assert.equal(f.saves(), 1);
+  assert.deepEqual(f.store.auth('a'), { token: { opened: 0 } }, 'the harness writes secrets through its scoped store');
+  assert.equal(sessions.view('a').session.history, 'opaque:thread');
+  assert.deepEqual(readdirSync(join(f.root, 'agents', 'a')).sort(), ['fixture-data', 'workspace']);
+  await assert.rejects(sessions.configure('a', { config: {} }), /flavour required/);
+  await assert.rejects(sessions.configure('a', { harness: 'fixture', config: { flavour: 'two' } }), /只接受 config/);
+  await assert.rejects(sessions.configure('a', { config: { flavour: 'two', extra: true } }), /fixture restart required/);
+  const live = await sessions.runtimeConfig('a');
+  assert.equal(live.live, true);
+  assert.deepEqual(live.config, { choice: 'one', flavour: 'live' });
+  assert.deepEqual(live.options, { choices: ['one', 'two'], live_choices: ['x'] });
+  await sessions.configure('a', { config: { flavour: 'two' } });
+  assert.deepEqual(JSON.parse(f.store.session('a')!.config_json), { choice: 'two' });
+  assert.deepEqual(sessions.view('a').model, { id: 'two' });
+  assert.equal(f.saves(), 1, 'live changes do not go through saveConfig');
   f.receive('durable'); f.receive('queued'); dispatcher.start();
   await until(() => f.inbox().every(row => row.state === 'accepted'));
   dispatcher.stop(); await sessions.close(); await dispatcher.drain();
+  assert.throws(() => f.opened[0].secrets.set('token', 'late'), /已关闭/);
   assert.deepEqual(f.inbox().map(row => row.state), ['needs_recovery', 'accepted']);
   assert.deepEqual(f.recovered[0].map(input => input.id), f.sent.map(input => input.id));
 
@@ -111,20 +136,22 @@ test('shared scheduling delegates configuration and resumes opaque native refere
   assert.equal(restarted.sessions.view('a').blocked, 'needs_recovery');
   assert.equal(f.sent.length, 2, 'uncertain input must never be automatically replayed');
   f.store.enable('a', false); await restarted.sessions.reconcile('a');
-  await restarted.sessions.configure('a', { harness: 'fixture', config: { flavour: 'two' } });
-  assert.deepEqual(JSON.parse(f.store.session('a')!.config_json), { choice: 'two' });
+  await restarted.sessions.configure('a', { config: { flavour: 'three' } });
+  assert.deepEqual(JSON.parse(f.store.session('a')!.config_json), { choice: 'three' });
   assert.equal(f.store.session('a')!.session_id, original.session_id);
   assert.equal(f.store.session('a')!.native_ref_json, original.native_ref_json);
 });
 
 test('generic fatal events stop dispatch and unavailable recovery evidence cannot trigger a resend', async t => {
   const f = fixture(t); const { sessions, dispatcher } = f.start();
-  await sessions.configure('a', { harness: 'fixture', config: { flavour: 'one' } });
-  await assert.rejects(sessions.configure('a', { harness: 'unknown', config: {} }), /未注册/);
-  await assert.rejects(sessions.configure('a', { harness: 'other', config: { flavour: 'one' } }), /不能直接切换/);
+  await sessions.configure('a', { config: { flavour: 'one' } });
+  f.store.add({ agent_id: 'b', name: 'b', username: 'b', token: 'unused', expires_at: Date.now() + 3600000 }, 'unknown', join(f.config.agent_root, 'b', 'workspace'));
+  await sessions.reconcile('b');
+  assert.equal(sessions.view('b').status, 'error'); assert.match(sessions.view('b').last_error!, /未注册/);
+  await assert.rejects(sessions.configure('b', { config: { flavour: 'one' } }), /未注册/);
   f.receive('first'); dispatcher.start(); await until(() => f.inbox()[0].state === 'accepted');
   f.failRecovery();
-  f.emit({ type: 'error', phase: 'transport_disconnected', fatal: true, text: 'fixture disconnected' });
+  f.emit({ type: 'error', fatal: true, text: 'fixture disconnected' });
   await until(() => f.closes() > 0 && f.inbox()[0].state === 'needs_recovery');
   assert.equal(sessions.view('a').status, 'error'); assert.equal(sessions.current('a'), undefined);
   f.receive('later'); dispatcher.wake('a');

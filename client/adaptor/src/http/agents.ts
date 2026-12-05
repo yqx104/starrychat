@@ -14,7 +14,8 @@ export async function handleAgents(request: IncomingMessage, response: ServerRes
     if (typeof input.username !== 'string' || typeof input.password !== 'string' || !input.username || !input.password) {
       throw new APIError(400, 'INVALID_REQUEST', '请填写账号和密码');
     }
-    return json(response, id ? 200 : 201, { agent: await agents.connect(input.username, input.password, id) });
+    if (!id && typeof input.harness !== 'string') throw new APIError(400, 'INVALID_REQUEST', '请选择运行器');
+    return json(response, id ? 200 : 201, { agent: await agents.connect(input.username, input.password, id, input.harness) });
   }
   if (id && !match?.[2] && method === 'PATCH') {
     const input = await body(request);

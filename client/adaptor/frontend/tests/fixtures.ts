@@ -1,11 +1,13 @@
 import { vi } from 'vitest';
 import type { Agent, InboxItem, MainSession, RuntimeDetails } from '../src/api/types';
+import type { PiConfig, PiOptions } from '../src/features/harness/pi/types';
 
 export const mia: Agent = {
   agent_id: 'mia-id',
   name: 'Mia',
   username: 'mia',
   enabled: false,
+  harness: 'pi',
   connection_state: 'disabled',
   last_error: null,
   connected_at: null,
@@ -16,41 +18,41 @@ export const session: MainSession = {
   status: 'idle',
   last_error: null,
   pending: 0,
-  session: { session_id: 'session-id', harness: 'pi', cwd: '/workspace', native_ref: null },
+  session: { session_id: 'session-id', harness: 'pi', cwd: '/workspace', history: null },
 };
-export const runtime: RuntimeDetails = {
-  hot_update: false,
-  available_models: [],
-  runtime: {
-    harness: 'pi',
-    config: {
-      provider: 'custom',
-      model: 'model-a',
-      extensions: ['/extension.ts'],
-      system_prompt: '原有提示词',
-      thinking_level: 'medium',
-    },
+export const harnesses = [{ id: 'pi', label: 'Pi' }];
+export const runtime: RuntimeDetails<PiConfig, PiOptions> = {
+  harness: 'pi',
+  live: false,
+  config: {
+    provider: 'custom',
+    model: 'model-a',
+    extensions: ['/extension.ts'],
+    system_prompt: '原有提示词',
+    thinking_level: 'medium',
   },
   directories: { cwd: '/workspace', pi_config_dir: '/pi-config', sessions_dir: '/sessions' },
   configuration_issue: null,
-  model_options: [
-    {
-      id: 'custom',
-      base_url: 'https://example.test/v1',
-      api: 'openai-completions',
-      has_api_key: true,
-      has_oauth: false,
-      models: [
-        {
-          id: 'model-a',
-          name: 'Model A',
-          api: 'openai-completions',
-          base_url: 'https://example.test/v1',
-          builtin: false,
-        },
-      ],
-    },
-  ],
+  options: {
+    model_options: [
+      {
+        id: 'custom',
+        base_url: 'https://example.test/v1',
+        api: 'openai-completions',
+        has_api_key: true,
+        has_oauth: false,
+        models: [
+          {
+            id: 'model-a',
+            name: 'Model A',
+            api: 'openai-completions',
+            base_url: 'https://example.test/v1',
+            builtin: false,
+          },
+        ],
+      },
+    ],
+  },
 };
 export function message(id: number, content: string, state = 'accepted'): InboxItem {
   return {
@@ -83,6 +85,7 @@ export function mockApi(
           im_base_url: 'http://im.test',
           trigger_ws_url: 'ws://trigger.test',
         };
+      else if (path === '/harnesses') data = { harnesses };
       else if (path === '/agents') data = { agents: [mia, nova] };
       else if (path.includes('/inbox?')) data = { messages: [], has_more: false };
       else if (path.endsWith('/main-session')) data = session;

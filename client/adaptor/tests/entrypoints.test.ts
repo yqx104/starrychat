@@ -9,8 +9,9 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 import { loadConfig } from '../src/config/config.ts';
 import { Store } from '../src/repository/store.ts';
+import { createHarnesses } from '../src/cmd/harnesses.ts';
 
-test('agent_root must be an explicit absolute path; obsolete data_root is rejected', t => {
+test('agent_root must be an explicit absolute path; obsolete data_root and pi_cli_path are rejected', t => {
   const root = mkdtempSync(join(tmpdir(), 'adaptor-config-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const path = join(root, 'config.json');
@@ -22,6 +23,14 @@ test('agent_root must be an explicit absolute path; obsolete data_root is reject
   assert.throws(() => loadConfig(path), /绝对路径/);
   writeFileSync(path, JSON.stringify({ ...base, agent_root: join(root, 'agents'), data_root: 'runtime' }));
   assert.throws(() => loadConfig(path), /data_root.*迁移/);
+  writeFileSync(path, JSON.stringify({ ...base, agent_root: join(root, 'agents'), pi_cli_path: 'rpc-entry.js' }));
+  assert.throws(() => loadConfig(path), /harnesses\.pi\.cli_path/);
+  writeFileSync(path, JSON.stringify({ ...base, agent_root: join(root, 'agents'), harnesses: [] }));
+  assert.throws(() => loadConfig(path), /harnesses 必须为对象/);
+  writeFileSync(path, JSON.stringify({ ...base, agent_root: join(root, 'agents'), harnesses: { codex: {} } }));
+  assert.throws(() => createHarnesses(loadConfig(path), root), /harnesses\.codex.*未注册/);
+  writeFileSync(path, JSON.stringify({ ...base, agent_root: join(root, 'agents'), harnesses: { pi: { cli: 'typo' } } }));
+  assert.throws(() => createHarnesses(loadConfig(path), root), /cli_path/);
 });
 
 test('cmd entrypoints initialize an empty database, reject overwrites and shut down cleanly', { timeout: 15000 }, async t => {
@@ -33,7 +42,7 @@ test('cmd entrypoints initialize an empty database, reject overwrites and shut d
       writeFileSync(configPath, JSON.stringify({ address: '127.0.0.1:0', adaptor_id: 'entrypoint-test',
         im_base_url: 'http://127.0.0.1:9', trigger_ws_url: 'ws://127.0.0.1:9', sqlite_path: 'test.sqlite', agent_root: join(root, 'agents') }));
       const config = loadConfig(configPath);
-      assert.equal(config.pi_cli_path, undefined, 'the Pi harness owns its default executable');
+      assert.equal(config.harnesses, undefined, 'each harness owns its default options');
       const init = fileURLToPath(new URL(`../${directory}/cmd/init-db.${extension}`, import.meta.url));
       const initialized = spawnSync(process.execPath, [init, configPath], { encoding: 'utf8', timeout: 5000 });
       assert.equal(initialized.status, 0, initialized.stderr);

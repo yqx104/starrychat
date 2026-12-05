@@ -1,5 +1,5 @@
 export { PiSession } from './session/session.ts';
-export { createPiHarness, defaultPiCliPath } from './harness.ts';
+export { createPiHarness, defaultPiCliPath, type PiHarnessOptions } from './harness.ts';
 export { piDirectories } from './config/runtime.ts';
 export * from './model/types.ts';
 export { ConfigurationError, InputError, errorMessage } from './model/errors.ts';

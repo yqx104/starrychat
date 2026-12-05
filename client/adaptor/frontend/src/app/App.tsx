@@ -3,6 +3,7 @@ import type { Agent } from '../api/types';
 import { AgentConnectDialog } from '../features/agents/AgentConnectDialog';
 import { AgentHeader } from '../features/agents/AgentHeader';
 import { AgentList } from '../features/agents/AgentList';
+import { harnessLabel } from '../features/agents/labels';
 import { useAgents } from '../features/agents/useAgents';
 import { InboxPanel } from '../features/inbox/InboxPanel';
 import { useInbox } from '../features/inbox/useInbox';
@@ -11,6 +12,7 @@ import { RuntimePanel } from '../features/runtime/RuntimePanel';
 export function App() {
   const {
     config,
+    harnesses,
     agents,
     selected,
     setSelected,
@@ -50,6 +52,7 @@ export function App() {
           selected={selected}
           loading={loading}
           config={config}
+          harnesses={harnesses}
           onConnect={() => setForm('new')}
           onSelect={(id) => {
             setSelected(id);
@@ -78,7 +81,12 @@ export function App() {
                 onReauthenticate={() => setForm(active)}
                 onToggle={() => void toggle(active)}
               />
-              <RuntimePanel key={active.agent_id} agent={active} messages={inbox.messages} />
+              <RuntimePanel
+                key={active.agent_id}
+                agent={active}
+                harnessLabel={harnessLabel(harnesses, active.harness)}
+                messages={inbox.messages}
+              />
               <InboxPanel
                 messages={inbox.messages}
                 before={inbox.before}
@@ -94,6 +102,7 @@ export function App() {
         <AgentConnectDialog
           key={form === 'new' ? 'new' : form.agent_id}
           target={form}
+          harnesses={harnesses}
           onClose={() => setForm(null)}
           onConnected={(agent) => {
             connected(agent);

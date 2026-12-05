@@ -6,7 +6,8 @@ import { APIError } from '../model/errors.ts';
 export function agentDirectories(config: Config, agentId: string) {
   if (!/^[a-zA-Z0-9_-]+$/.test(agentId)) throw new APIError(400, 'INVALID_AGENT_ID', 'Agent ID 无效');
   const root = join(config.agent_root, agentId);
-  return { root, cwd: join(root, 'workspace'), sessions_dir: join(root, 'sessions') };
+  // Only the Agent root and workspace belong to the adaptor; harnesses lay out their own files under root.
+  return { root, cwd: join(root, 'workspace') };
 }
 
 export function prepareAgentDirectories(config: Config, agentId: string) {

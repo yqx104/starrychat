@@ -23,6 +23,10 @@ describe('adaptor workspace', () => {
     await screen.findByRole('heading', { name: 'Mia' });
     await user.click(screen.getByRole('button', { name: '＋ 接入账号' }));
     let dialog = screen.getByRole('dialog', { name: '接入 Agent 账号' });
+    await waitFor(() =>
+      expect(within(dialog).getByLabelText('运行器')).toHaveProperty('value', 'pi'),
+    );
+    expect(within(dialog).getByRole('option', { name: 'Pi' })).toBeTruthy();
     await user.type(within(dialog).getByLabelText('用户名'), 'nova');
     await user.type(within(dialog).getByLabelText('密码'), 'fixture-password');
     await user.click(within(dialog).getByRole('button', { name: '验证并接入' }));
@@ -32,13 +36,14 @@ describe('adaptor workspace', () => {
     dialog = screen.getByRole('dialog', { name: '重新认证' });
     expect(within(dialog).getByLabelText('用户名')).toHaveProperty('value', 'nova');
     expect(within(dialog).getByLabelText('密码')).toHaveProperty('value', '');
+    expect(within(dialog).queryByLabelText('运行器')).toBeNull();
     await user.type(within(dialog).getByLabelText('密码'), 'replacement-password');
     await user.click(within(dialog).getByRole('button', { name: '验证并接入' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await user.click(screen.getByRole('button', { name: '启用 Agent' }));
     await screen.findByRole('button', { name: '停用 Agent' });
     expect(requests).toEqual([
-      { path: '/agents', body: { username: 'nova', password: 'fixture-password' } },
+      { path: '/agents', body: { username: 'nova', password: 'fixture-password', harness: 'pi' } },
       {
         path: '/agents/nova-id/reauthenticate',
         body: { username: 'nova', password: 'replacement-password' },
@@ -61,6 +66,7 @@ describe('adaptor workspace', () => {
     const user = userEvent.setup();
     render(<App />);
     await screen.findByRole('heading', { name: 'Mia' });
+    await screen.findByText('@mia · Pi');
     await user.click(screen.getByRole('button', { name: '＋ 接入账号' }));
     await user.type(screen.getByLabelText('用户名'), 'nova');
     await user.type(screen.getByLabelText('密码'), 'fixture-password');

@@ -1,12 +1,17 @@
 import { isAbsolute, join } from 'node:path';
-import { ConfigurationError, errorMessage, type AgentContext, type StoredConfiguration } from '@starrychat/adaptor-contracts';
+import { ConfigurationError, errorMessage, type ConfigView, type HarnessContext, type StoredConfiguration } from '@starrychat/adaptor-contracts';
 import type { PiSettings } from '../model/types.ts';
 import { readModelSelection, thinkingLevels, type ModelSelection, type ThinkingLevel } from './selection.ts';
 import { readModelOptions, saveModelConfiguration, type ModelConfiguration, type ProviderOption } from './models.ts';
 import { validateSystemPrompt } from './prompt.ts';
 
-export function piDirectories(context: AgentContext) {
+// Pi-owned layout beneath the adaptor's Agent directory; the workspace is supplied by the adaptor.
+export function piDirectories(context: Pick<HarnessContext, 'root' | 'cwd'>) {
   return { cwd: context.cwd, pi_config_dir: join(context.root, 'pi-config'), sessions_dir: join(context.root, 'sessions') };
+}
+
+export function piSessionDir(context: Pick<HarnessContext, 'root'>, sessionId: string) {
+  return join(context.root, 'sessions', sessionId);
 }
 
 export function piSettings(value: unknown): PiSettings {
@@ -60,7 +65,7 @@ export function runtimeSettings(value: unknown): ModelConfiguration & { extensio
   return settings;
 }
 
-export function readRuntimeConfig(context: AgentContext, stored: StoredConfiguration) {
+export function readRuntimeConfig(context: HarnessContext, stored: StoredConfiguration): ConfigView {
   const config = piSettings(stored.settings);
   let selection: ModelSelection = {}; let modelOptions: ProviderOption[] = []; let configurationIssue: string | null = null;
   try { selection = readModelSelection(config.settings as Record<string, unknown>); modelOptions = readModelOptions(config.models, stored.auth); }
@@ -68,10 +73,10 @@ export function readRuntimeConfig(context: AgentContext, stored: StoredConfigura
   try { validateSystemPrompt(stored.systemPrompt); }
   catch (error) { configurationIssue ??= errorMessage(error); }
   return { config: { extensions: config.extensions, ...selection, system_prompt: stored.systemPrompt ?? '' },
-    model_options: modelOptions, configuration_issue: configurationIssue, directories: piDirectories(context) };
+    options: { model_options: modelOptions }, configuration_issue: configurationIssue, directories: piDirectories(context) };
 }
 
-export function saveRuntimeConfig(_context: AgentContext, input: unknown, stored: StoredConfiguration): StoredConfiguration {
+export function saveRuntimeConfig(_context: HarnessContext, input: unknown, stored: StoredConfiguration): StoredConfiguration {
   const previous = piSettings(stored.settings);
   const { extensions, ...modelConfig } = runtimeSettings(input);
   const systemPrompt = validateSystemPrompt(modelConfig.system_prompt ?? stored.systemPrompt);

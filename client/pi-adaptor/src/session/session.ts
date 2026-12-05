@@ -2,9 +2,10 @@ import { mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { PiRpc, RpcCommandError, RpcProcessError } from './rpc.ts';
 import { displayEvent } from './events.ts';
-import { ConfigurationError, InputError, errorMessage } from '../model/errors.ts';
-import type { Input, Receipt, RuntimeSelection, SelectionUpdate, Session, SessionEvent } from '@starrychat/adaptor-contracts';
-import type { NativeRef, OpenConfig, PiSessionState } from '../model/types.ts';
+import { CredentialServer } from './credential-server.ts';
+import { ConfigurationError, InputError, RestartRequiredError, errorMessage } from '../model/errors.ts';
+import type { Input, LiveConfig, LiveConfigUpdate, Receipt, Session, SessionEvent } from '@starrychat/adaptor-contracts';
+import type { NativeRef, PiSessionOptions, PiSessionState } from '../model/types.ts';
 import { readModelSelection, thinkingLevels, type ThinkingLevel } from '../config/selection.ts';
 import { runtimeSettings } from '../config/runtime.ts';
 import { validateSystemPrompt } from '../config/prompt.ts';
@@ -12,9 +13,14 @@ import { configureMcp } from '../config/mcp.ts';
 import { isolatedEnvironment } from './environment.ts';
 import { locateSessionFile, validateSessionFile, readPersistedInputs } from './history.ts';
 
+// Only the model selection and thinking level can change without restarting the process.
+const liveKeys = ['provider', 'model', 'thinking_level'];
+
 export class PiSession implements Session {
-  private config: OpenConfig;
+  private config: PiSessionOptions;
   private rpc?: PiRpc;
+  private credentials?: CredentialServer;
+  private opened = false;
   private listeners = new Set<(event: SessionEvent) => void>();
   private timer?: NodeJS.Timeout;
   private checking?: Promise<PiSessionState>;
@@ -24,7 +30,7 @@ export class PiSession implements Session {
   private ref: NativeRef;
   private runtimeDir?: string;
 
-  constructor(config: OpenConfig) { this.config = config; this.ref = { ...config.nativeRef }; }
+  constructor(config: PiSessionOptions) { this.config = config; this.ref = { ...config.nativeRef }; }
 
   get nativeRef(): NativeRef { return { ...this.ref }; }
 
@@ -37,11 +43,11 @@ export class PiSession implements Session {
   }
 
   async open(): Promise<PiSessionState> {
-    if (this.rpc || this.closed) throw new Error('会话实例不能重复打开');
+    if (this.opened || this.closed) throw new Error('会话实例不能重复打开');
+    this.opened = true;
     const selection = readModelSelection(this.config.settings.settings as Record<string, unknown>);
     if (!selection.provider || !selection.model) throw new ConfigurationError('请在运行配置中选择 Provider 和 Model');
     const systemPrompt = validateSystemPrompt(this.config.systemPrompt);
-    if (!this.config.credentials) throw new ConfigurationError('缺少 Adaptor 凭据服务');
     if (!statSync(this.config.cliPath).isFile()) throw new Error('Pi RPC 入口不存在，请先构建 Pi');
     if (!statSync(this.config.cwd).isDirectory()) throw new Error('Pi 工作目录不存在');
     this.locate();
@@ -54,20 +60,23 @@ export class PiSession implements Session {
     const args = ['--session-dir', this.config.sessionDir,
       ...(this.ref.session_file ? ['--session', this.ref.session_file] : ['--session-id', this.ref.session_id]),
       ...(settings.extensions ?? []).flatMap(path => ['--extension', path])];
-    this.rpc = new PiRpc({ cliPath: this.config.cliPath, cwd: this.config.cwd,
-      env: isolatedEnvironment(this.config.agentDir), args,
-      bootstrap: { config: settings, systemPrompt, credentials: this.config.credentials, runtimeDir: this.runtimeDir } });
-    this.rpc.onEvent(event => {
-      if (this.closed) return;
-      if (event.type === 'agent_start') this.unsettled = true;
-      if (event.type === 'agent_settled') this.unsettled = false;
-      const mapped = displayEvent(event);
-      if (mapped) this.emit(mapped);
-      if (['agent_start', 'agent_settled', 'compaction_end', 'queue_update', 'entry_appended'].includes(event.type)) {
-        void this.getState().catch(error => this.emit({ type: 'error', phase: 'probe', fatal: true, text: errorMessage(error) }));
-      }
-    });
     try {
+      this.credentials = new CredentialServer(this.config.secrets);
+      const credentials = await this.credentials.start();
+      if (this.closed) throw new Error('Pi 会话已关闭');
+      this.rpc = new PiRpc({ cliPath: this.config.cliPath, cwd: this.config.cwd,
+        env: isolatedEnvironment(this.config.agentDir), args,
+        bootstrap: { config: settings, systemPrompt, credentials, runtimeDir: this.runtimeDir } });
+      this.rpc.onEvent(event => {
+        if (this.closed) return;
+        if (event.type === 'agent_start') this.unsettled = true;
+        if (event.type === 'agent_settled') this.unsettled = false;
+        const mapped = displayEvent(event);
+        if (mapped) this.emit(mapped);
+        if (['agent_start', 'agent_settled', 'compaction_end', 'queue_update', 'entry_appended'].includes(event.type)) {
+          void this.getState().catch(error => this.emit({ type: 'error', fatal: true, text: errorMessage(error) }));
+        }
+      });
       await this.rpc.start();
       const available = await this.rpc.getAvailableModels();
       if (!available.some(model => model.provider === selection.provider && model.id === selection.model)) {
@@ -78,7 +87,7 @@ export class PiSession implements Session {
         throw new ConfigurationError('Pi 未加载指定模型，请检查此 Agent 的运行配置');
       }
       this.timer = setInterval(() => {
-        if (!this.checking) void this.getState().catch(error => this.emit({ type: 'error', phase: 'probe', fatal: true, text: errorMessage(error) }));
+        if (!this.checking) void this.getState().catch(error => this.emit({ type: 'error', fatal: true, text: errorMessage(error) }));
       }, 10000);
       this.timer.unref();
       return state;
@@ -113,8 +122,19 @@ export class PiSession implements Session {
     return (await this.rpc.getAvailableModels()).map(model => ({ provider: model.provider, id: model.id, name: model.name || model.id }));
   }
 
-  async updateSelection(input: RuntimeSelection): Promise<SelectionUpdate> {
+  async readLiveConfig(): Promise<LiveConfig> {
+    const models = await this.getAvailableModels();
+    const state = await this.getState();
+    return { config: { provider: state.model?.provider, model: state.model?.id, thinking_level: state.thinkingLevel },
+      options: { available_models: models } };
+  }
+
+  async applyLiveConfig(input: unknown): Promise<LiveConfigUpdate> {
     if (this.closed || !this.rpc) throw new Error('Pi 会话未打开');
+    if (!input || typeof input !== 'object' || Array.isArray(input) || !Object.keys(input).length ||
+        Object.keys(input).some(key => !liveKeys.includes(key))) {
+      throw new RestartRequiredError('运行中只支持切换已有模型和思考强度；修改其他配置请先停用 Agent');
+    }
     const selection = runtimeSettings(input);
     if (selection.provider !== undefined && (!selection.provider || !selection.model)) throw new ConfigurationError('运行中不能清空模型');
     if (selection.provider && !(await this.getAvailableModels()).some(model => model.provider === selection.provider && model.id === selection.model)) {
@@ -172,16 +192,25 @@ export class PiSession implements Session {
     this.closed = true;
     clearInterval(this.timer);
     this.closing = (async () => {
-      if (!this.rpc) return;
-      let timer: NodeJS.Timeout | undefined;
       try {
-        await Promise.race([this.rpc.abort().catch(() => {}), new Promise<void>(resolve => { timer = setTimeout(resolve, 3000); })]);
+        // Let an already rotated refresh token reach the store before terminating the child.
+        await this.credentials?.revoke();
+        if (this.rpc) await this.stop(this.rpc);
       } finally {
-        clearTimeout(timer);
-        try { await this.rpc.stop(); }
-        finally { if (this.runtimeDir) rmSync(this.runtimeDir, { recursive: true, force: true }); }
+        await this.credentials?.close();
+        if (this.runtimeDir) rmSync(this.runtimeDir, { recursive: true, force: true });
       }
     })();
     return this.closing;
+  }
+
+  private async stop(rpc: PiRpc) {
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      await Promise.race([rpc.abort().catch(() => {}), new Promise<void>(resolve => { timer = setTimeout(resolve, 3000); })]);
+    } finally {
+      clearTimeout(timer);
+      await rpc.stop();
+    }
   }
 }

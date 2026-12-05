@@ -8,7 +8,8 @@ export interface Config {
   adaptor_id: string;
   sqlite_path: string;
   agent_root: string;
-  pi_cli_path?: string;
+  // Options keyed by harness ID; each harness validates its own entry.
+  harnesses?: Record<string, unknown>;
 }
 
 export function loadConfig(path: string): Config {
@@ -27,7 +28,9 @@ export function loadConfig(path: string): Config {
   if (!isAbsolute(config.agent_root)) throw new Error('agent_root 必须是绝对路径');
   if ('data_root' in config) throw new Error('data_root 已由 agent_root 替代，请停服并迁移现有 Agent 目录和数据库路径');
   config.agent_root = resolve(config.agent_root);
-  if (config.pi_cli_path !== undefined && (typeof config.pi_cli_path !== 'string' || !config.pi_cli_path)) throw new Error('配置 pi_cli_path 无效');
-  if (config.pi_cli_path) config.pi_cli_path = resolve(dirname(path), config.pi_cli_path);
+  if ('pi_cli_path' in config) throw new Error('pi_cli_path 已由 harnesses.pi.cli_path 替代，请更新本机配置');
+  if (config.harnesses !== undefined && (!config.harnesses || typeof config.harnesses !== 'object' || Array.isArray(config.harnesses))) {
+    throw new Error('配置 harnesses 必须为对象');
+  }
   return config;
 }

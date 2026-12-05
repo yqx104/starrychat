@@ -1,11 +1,12 @@
-import type { Agent, Config } from '../../api/types';
-import { connectionLabels } from './labels';
+import type { Agent, Config, HarnessInfo } from '../../api/types';
+import { connectionLabels, harnessLabel } from './labels';
 
 export function AgentList({
   agents,
   selected,
   loading,
   config,
+  harnesses,
   onConnect,
   onSelect,
 }: {
@@ -13,6 +14,7 @@ export function AgentList({
   selected: string | undefined;
   loading: boolean;
   config: Config | undefined;
+  harnesses: HarnessInfo[];
   onConnect: () => void;
   onSelect: (agentId: string) => void;
 }) {
@@ -39,7 +41,9 @@ export function AgentList({
               <span className="avatar">{agent.name.slice(0, 1)}</span>
               <span className="agent-label">
                 <strong>{agent.name}</strong>
-                <small>@{agent.username}</small>
+                <small>
+                  @{agent.username} · {harnessLabel(harnesses, agent.harness)}
+                </small>
               </span>
               <span
                 className={`dot ${agent.connection_state}`}

@@ -3,6 +3,7 @@ export interface Agent {
   name: string;
   username: string;
   enabled: boolean;
+  harness: string;
   connection_state: string;
   last_error: string | null;
   connected_at: number | null;
@@ -29,58 +30,35 @@ export interface Config {
   im_base_url: string;
   trigger_ws_url: string;
 }
-export type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
-export interface RuntimeConfig {
-  harness: 'pi';
-  config: {
-    provider?: string;
-    model?: string;
-    extensions?: string[];
-    system_prompt: string;
-    thinking_level: ThinkingLevel;
-  };
-}
-export interface RuntimeDirectories {
-  cwd: string;
-  pi_config_dir: string;
-  sessions_dir: string;
-}
-export interface ModelOption {
+export interface HarnessInfo {
   id: string;
-  name: string;
-  api: string;
-  base_url: string;
-  builtin: boolean;
+  label: string;
 }
-export interface ProviderOption {
-  id: string;
-  base_url: string;
-  api: string;
-  has_api_key: boolean;
-  has_oauth: boolean;
-  models: ModelOption[];
-}
-export interface RuntimeDetails {
-  runtime: RuntimeConfig;
-  directories: RuntimeDirectories;
+// `config` and `options` belong to the harness and are read by its own configuration form.
+export interface RuntimeDetails<
+  TConfig = Record<string, unknown>,
+  TOptions = Record<string, unknown>,
+> {
+  harness: string;
+  live: boolean;
+  config: TConfig;
+  options: TOptions;
+  directories: Record<string, string>;
   configuration_issue: string | null;
-  model_options: ProviderOption[];
-  hot_update: boolean;
-  available_models: { provider: string; id: string; name: string }[];
 }
 export interface MainSession {
   status: string;
   blocked?: string | null;
   last_error: string | null;
   pending?: number;
-  model?: { provider: string; id: string } | null;
-  thinking_level?: ThinkingLevel | null;
+  model?: { id: string; provider?: string } | null;
+  thinking_level?: string | null;
   session: {
     session_id: string;
     harness: string;
     cwd: string;
-    native_ref: { session_id: string; session_file: string | null } | null;
-  } | null;
+    history: string | null;
+  };
 }
 export interface ExecutionEvent {
   id: number;
@@ -105,18 +83,10 @@ export interface AgentCredentials {
   username: string;
   password: string;
 }
+export interface NewAgent extends AgentCredentials {
+  harness: string;
+}
 export type RecoveryAction = 'retry' | 'accepted';
 export interface UpdateRuntimeInput {
-  harness: 'pi';
-  config: {
-    provider: string;
-    model: string;
-    base_url?: string;
-    api?: string;
-    api_key?: string;
-    clear_api_key?: boolean;
-    system_prompt?: string;
-    thinking_level: ThinkingLevel;
-    extensions?: string[];
-  };
+  config: Record<string, unknown>;
 }

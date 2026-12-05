@@ -1,18 +1,16 @@
 import { randomUUID } from 'node:crypto';
-import { join } from 'node:path';
 import { APIError } from '../model/errors.ts';
-import { ConfigurationError, errorMessage, type CredentialConnection, type StoredConfiguration, type Harness, type OpenConfig, type RuntimeSelection, type Session, type SessionEvent, type SessionState, type McpConnection } from '@starrychat/adaptor-contracts';
+import { ConfigurationError, RestartRequiredError, errorMessage, type Harness, type HarnessContext, type McpConnection,
+  type SecretStore, type Session, type SessionConfig, type SessionEvent, type SessionState, type StoredConfiguration } from '@starrychat/adaptor-contracts';
 import type { Config } from '../config/config.ts';
 import { Store } from '../repository/store.ts';
 import type { SessionRecord } from '../model/types.ts';
-import { createHarnesses } from '../clients/harnesses.ts';
 import { formatInput } from './input.ts';
 import { agentDirectories, prepareAgentDirectories } from './directories.ts';
-import { Credentials } from './credentials.ts';
 
 export interface Runtime {
   session: Session | null; record: SessionRecord; ready: boolean; status: string;
-  error: string | null; state?: SessionState; credentials?: CredentialConnection;
+  error: string | null; state?: SessionState; revokeSecrets?: () => void;
 }
 export interface DisplayEvent extends SessionEvent { id: number; at: number }
 
@@ -27,14 +25,12 @@ export class Sessions {
   private droppedThrough = new Map<string, number>();
   private sequence = 0;
   private closed = false;
-  private credentials: Credentials;
   onReady: (agentId: string) => void = () => {};
   readonly eventEpoch = randomUUID();
 
-  constructor(store: Store, config: Config, harnesses: readonly Harness[] = createHarnesses(config),
+  constructor(store: Store, config: Config, harnesses: readonly Harness[],
     mcpServers: (agentId: string) => McpConnection[] = () => []) {
     this.store = store; this.config = config; this.harnesses = harnesses; this.mcpServers = mcpServers;
-    this.credentials = new Credentials(store);
   }
 
   private requireAgent(agentId: string) {
@@ -49,16 +45,39 @@ export class Sessions {
     return record;
   }
 
-  private harness(id = this.harnesses[0]?.id) {
-    const harness = this.harnesses.find(item => item.id === id);
+  private record(agentId: string) {
+    this.requireAgent(agentId);
+    const record = this.store.session(agentId);
+    if (!record) throw new Error('Agent 缺少主会话记录');
+    return record;
+  }
+
+  harnessList() { return this.harnesses.map(harness => ({ ...harness.info })); }
+
+  harness(id: unknown) {
+    const harness = this.harnesses.find(item => item.info.id === id);
     if (!harness) throw new APIError(400, 'UNSUPPORTED_HARNESS', '未注册此运行器');
     return harness;
   }
 
-  private sessionConfig(record: SessionRecord): OpenConfig {
-    const directories = agentDirectories(this.config, record.agent_id);
-    if (record.cwd !== directories.cwd) throw new Error('工作目录与 agent_root 不一致，请停服并迁移现有目录和数据库路径');
-    return { root: directories.root, cwd: record.cwd, sessionDir: join(directories.sessions_dir, record.session_id),
+  private context(agentId: string): HarnessContext {
+    const { root, cwd } = agentDirectories(this.config, agentId);
+    return { agentId, root, cwd };
+  }
+
+  // Create the adaptor's and the harness's directories before an Agent is saved or reconfigured.
+  prepare(agentId: string, harness: Harness): HarnessContext {
+    const { root, cwd } = prepareAgentDirectories(this.config, agentId);
+    const context = { agentId, root, cwd };
+    try { harness.prepare(context); }
+    catch { throw new APIError(500, 'AGENT_DIRECTORY_UNAVAILABLE', '无法创建运行器目录，请检查 agent_root 和目录权限'); }
+    return context;
+  }
+
+  private sessionConfig(record: SessionRecord): SessionConfig {
+    const context = this.context(record.agent_id);
+    if (record.cwd !== context.cwd) throw new Error('工作目录与 agent_root 不一致，请停服并迁移现有目录和数据库路径');
+    return { ...context, sessionId: record.session_id,
       settings: JSON.parse(record.config_json), systemPrompt: this.store.configuration(record.agent_id).systemPrompt,
       nativeRef: record.native_ref_json ? JSON.parse(record.native_ref_json) : null,
       allowCreate: !this.store.hasHistory(record.agent_id) };
@@ -68,22 +87,29 @@ export class Sessions {
     this.harness(record.harness).validateSession(this.sessionConfig(record));
   }
 
+  // Each instance gets its own handle, so a closed child can no longer reach the Agent's secrets.
+  private secrets(agentId: string, runtime: Runtime): SecretStore {
+    let revoked = false;
+    runtime.revokeSecrets = () => { revoked = true; };
+    const check = () => { if (revoked) throw new Error('运行实例已关闭，凭据不可访问'); };
+    return {
+      snapshot: () => { check(); return this.store.auth(agentId); },
+      set: (key, value) => { check(); this.store.credential(agentId, key, value); },
+    };
+  }
+
   runtimeConfig(agentId: string) {
     return this.serialize(agentId, async () => {
-      this.requireAgent(agentId);
-      const record = this.store.session(agentId);
-      const directories = agentDirectories(this.config, agentId);
-      const harness = this.harness(record?.harness);
-      const { config, ...details } = harness.readConfig(directories, this.store.configuration(agentId));
+      const record = this.record(agentId);
+      const harness = this.harness(record.harness);
+      const view = harness.readConfig(this.context(agentId), this.store.configuration(agentId));
       const runtime = this.current(agentId);
-      if (runtime?.session.updateSelection && runtime.session.getAvailableModels) {
-        const models = await runtime.session.getAvailableModels();
-        const state = await runtime.session.getState();
-        if (this.isCurrent(agentId, runtime)) return { ...details, hot_update: true, available_models: models,
-          runtime: { harness: harness.id, config: Object.assign({}, config, {
-            provider: state.model?.provider, model: state.model?.id, thinking_level: state.thinkingLevel }) } };
+      if (runtime?.session.readLiveConfig && runtime.session.applyLiveConfig) {
+        const live = await runtime.session.readLiveConfig();
+        if (this.isCurrent(agentId, runtime)) return { harness: harness.info.id, live: true, ...view,
+          config: { ...view.config, ...live.config }, options: { ...view.options, ...live.options } };
       }
-      return { ...details, hot_update: false, available_models: [], runtime: { harness: harness.id, config } };
+      return { harness: harness.info.id, live: false, ...view };
     });
   }
 
@@ -102,46 +128,41 @@ export class Sessions {
 
   private async configureNow(agentId: string, input: Record<string, unknown>) {
     if (this.closed) throw new APIError(409, 'SERVICE_STOPPING', '服务正在停止，请稍后重试');
-    this.requireAgent(agentId);
-    if (typeof input.harness !== 'string' || Object.keys(input).some(key => !['harness', 'config'].includes(key))) {
-      throw new APIError(400, 'INVALID_REQUEST', '只接受 harness 和 config；目录由 adaptor 管理');
+    const record = this.record(agentId);
+    if (Object.keys(input).some(key => key !== 'config')) {
+      throw new APIError(400, 'INVALID_REQUEST', '只接受 config；运行器在接入时确定，目录由 adaptor 管理');
     }
-    const harness = this.harness(input.harness);
+    const harness = this.harness(record.harness);
     try { harness.validateConfig(input.config ?? {}); }
     catch (error) { throw new APIError(400, 'INVALID_CONFIG', errorMessage(error)); }
-    const existing = this.store.session(agentId);
-    if (existing) {
-      if (existing.harness !== harness.id) throw new APIError(409, 'HARNESS_MISMATCH', '已有会话不能直接切换运行器');
-      try { this.validateSession(existing); }
-      catch (error) { throw new APIError(409, 'AGENT_DIRECTORY_MISMATCH', errorMessage(error)); }
-      const runtime = this.current(agentId);
-      if (runtime?.session.updateSelection) return this.updateSelection(agentId, runtime, input.config as Record<string, unknown>);
-      const editable = () => !this.requireAgent(agentId).enabled || this.runtimes.get(agentId)?.status === 'unconfigured';
-      if (!editable()) throw new APIError(409, 'AGENT_ENABLED', '修改运行中的配置前请先停用 Agent');
-      if (!this.requireAgent(agentId).enabled) await this.reconcileNow(agentId);
-      if (!editable()) throw new APIError(409, 'AGENT_ENABLED', 'Agent 已重新启用，请先停用');
-    }
-    const directories = prepareAgentDirectories(this.config, agentId);
+    try { this.validateSession(record); }
+    catch (error) { throw new APIError(409, 'AGENT_DIRECTORY_MISMATCH', errorMessage(error)); }
+    const runtime = this.current(agentId);
+    if (runtime?.session.applyLiveConfig) return this.applyLiveConfig(agentId, runtime, input.config);
+    const editable = () => !this.requireAgent(agentId).enabled || this.runtimes.get(agentId)?.status === 'unconfigured';
+    if (!editable() && this.runtimes.has(agentId)) throw new APIError(409, 'AGENT_ENABLED', '修改运行中的配置前请先停用 Agent');
+    // A disabled Agent must have stopped; a never-started Agent first reports whether it is configured.
+    if (!this.requireAgent(agentId).enabled || !this.runtimes.has(agentId)) await this.reconcileNow(agentId);
+    if (!editable()) throw new APIError(409, 'AGENT_ENABLED', 'Agent 已启用，请先停用');
+    const context = this.prepare(agentId, harness);
     let settings: StoredConfiguration;
-    try { settings = harness.saveConfig(directories, input.config ?? {}, this.store.configuration(agentId)); }
+    try { settings = harness.saveConfig(context, input.config ?? {}, this.store.configuration(agentId)); }
     catch (error) { throw new APIError(400, 'INVALID_CONFIG', errorMessage(error)); }
-    this.store.configure(agentId, harness.id, directories.cwd, settings);
+    this.store.configure(agentId, settings);
     await this.reconcileNow(agentId);
     return this.view(agentId);
   }
 
-  private async updateSelection(agentId: string, runtime: Runtime & { session: Session }, input: Record<string, unknown>) {
-    if (!input || !Object.keys(input).length || Object.keys(input).some(key => !['provider', 'model', 'thinking_level'].includes(key))) {
-      throw new APIError(409, 'AGENT_ENABLED', '运行中只支持切换已有模型和思考强度；修改其他配置请先停用 Agent');
-    }
+  private async applyLiveConfig(agentId: string, runtime: Runtime & { session: Session }, input: unknown) {
     let result;
     try {
-      result = await runtime.session.updateSelection!(input as RuntimeSelection);
+      result = await runtime.session.applyLiveConfig!(input);
       if (!runtime.ready) throw new Error('运行实例已停止，无法确认配置');
       this.store.runtimeSettings(agentId, result.settings);
       runtime.record.config_json = JSON.stringify(result.settings);
       runtime.state = result.state;
     } catch (error) {
+      if (error instanceof RestartRequiredError) throw new APIError(409, 'AGENT_ENABLED', errorMessage(error));
       if (error instanceof ConfigurationError) throw new APIError(400, 'INVALID_CONFIG', errorMessage(error));
       const reason = `热更新结果未能确认或保存，已停止派发，请停用后检查配置：${errorMessage(error)}`;
       this.fail(agentId, runtime, reason);
@@ -169,16 +190,16 @@ export class Sessions {
   }
   isCurrent(agentId: string, runtime: Runtime) { return this.current(agentId) === runtime; }
   view(agentId: string) {
-    this.requireAgent(agentId);
-    const record = this.store.session(agentId);
-    if (!record) return { status: this.store.agent(agentId)?.enabled ? 'unconfigured' : 'disabled', session: null, last_error: null };
+    const record = this.record(agentId);
     const runtime = this.runtimes.get(agentId);
     const head = this.store.nextInput(agentId);
+    const nativeRef = record.native_ref_json ? JSON.parse(record.native_ref_json) as unknown : null;
+    const harness = this.harnesses.find(item => item.info.id === record.harness);
     return { status: runtime?.status ?? (this.store.agent(agentId)?.enabled ? 'stopped' : 'disabled'),
       last_error: runtime?.error ?? null, blocked: head && ['rejected', 'needs_recovery'].includes(head.state) ? head.state : null,
       pending: runtime?.state?.pending ?? 0, model: runtime?.state?.model ?? null, thinking_level: runtime?.state?.thinkingLevel ?? null,
       session: { session_id: record.session_id, harness: record.harness, cwd: record.cwd,
-        native_ref: record.native_ref_json ? JSON.parse(record.native_ref_json) as unknown : null } };
+        history: harness?.describeSession(nativeRef).history ?? null } };
   }
   readEvents(sessionId: string, after: number) {
     const events = this.events.get(sessionId) ?? [];
@@ -207,8 +228,10 @@ export class Sessions {
   private async stop(runtime: Runtime) {
     const unconfigured = runtime.status === 'unconfigured';
     runtime.ready = false; runtime.status = 'stopping';
-    try { await this.credentials.revoke(runtime.credentials); await runtime.session?.close(); }
+    // close() lets in-flight secret writes finish before the handle is revoked.
+    try { await runtime.session?.close(); }
     finally {
+      runtime.revokeSecrets?.();
       if (!unconfigured) await this.recover(runtime, '运行实例已关闭，未能确认输入已持久化；请核对后处理');
       runtime.status = 'disabled';
     }
@@ -230,8 +253,7 @@ export class Sessions {
         const harness = this.harness(record.harness);
         const config = this.sessionConfig(record);
         harness.validateSession(config);
-        runtime.credentials = await this.credentials.issue(agentId);
-        const session = harness.createSession({ ...config, credentials: runtime.credentials, mcpServers: this.mcpServers(agentId) });
+        const session = harness.createSession({ ...config, secrets: this.secrets(agentId, runtime), mcpServers: this.mcpServers(agentId) });
         runtime.session = session;
         const saveReference = (ref: unknown) => {
           this.store.nativeRef(record.session_id, ref);
@@ -258,8 +280,8 @@ export class Sessions {
         runtime.state = state; runtime.ready = true; runtime.status = state.status;
         this.onReady(agentId);
       } catch (error) {
-        await this.credentials.revoke(runtime.credentials);
         await runtime.session?.close().catch(() => {});
+        runtime.revokeSecrets?.();
         const unconfigured = error instanceof ConfigurationError;
         if (!unconfigured) await this.recover(runtime, '会话启动失败，原输入保留待恢复');
         runtime.ready = false; runtime.state = undefined;
@@ -297,11 +319,8 @@ export class Sessions {
     this.closed = true;
     for (const runtime of this.runtimes.values()) runtime.ready = false;
     // Cancel startup RPC waits too; do not wait 30 seconds for a broken process before closing it.
-    await Promise.allSettled([...this.runtimes.values()].map(async runtime => {
-      await this.credentials.revoke(runtime.credentials); await runtime.session?.close();
-    }));
+    await Promise.allSettled([...this.runtimes.values()].map(runtime => runtime.session?.close()));
     await Promise.allSettled(this.operations.values());
     await Promise.allSettled([...this.runtimes.values()].map(runtime => this.stop(runtime)));
-    await this.credentials.close();
   }
 }

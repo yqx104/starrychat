@@ -5,6 +5,7 @@ import { body, json } from './json.ts';
 
 export async function handleSessions(request: IncomingMessage, response: ServerResponse, url: URL, sessions: Sessions) {
   const method = request.method;
+  if (method === 'GET' && url.pathname === '/harnesses') return json(response, 200, { harnesses: sessions.harnessList() });
   const match = /^\/sessions\/([^/]+)\/(abort|events|inputs\/([0-9]+)\/resolve)$/.exec(url.pathname);
   if (match) {
     const record = sessions.require(match[1]);

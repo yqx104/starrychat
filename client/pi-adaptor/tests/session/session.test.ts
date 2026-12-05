@@ -1,22 +1,23 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test, type TestContext } from 'node:test';
-import { InputError, type SessionEvent } from '@starrychat/adaptor-contracts';
-import { PiSession, createPiHarness, type OpenConfig } from '../../src/index.ts';
+import { InputError, RestartRequiredError, type SecretStore, type SessionEvent } from '@starrychat/adaptor-contracts';
+import { PiSession, createPiHarness, type PiSessionOptions } from '../../src/index.ts';
 
 const cliPath = fileURLToPath(new URL('../fixtures/rpc.mjs', import.meta.url));
 const resources = new Map<string, PiSession[]>();
-function create(config: OpenConfig) {
+const secrets: SecretStore = { snapshot: () => ({}), set() {} };
+function create(config: PiSessionOptions) {
   const session = new PiSession(config);
   resources.get(config.cwd)!.push(session);
   return session;
 }
-function fixture(t: TestContext, settings = {}): OpenConfig {
+function fixture(t: TestContext, settings = {}): PiSessionOptions {
   const cwd = mkdtempSync(join(tmpdir(), 'pi-adaptor-'));
   resources.set(cwd, []);
   t.after(async () => {
@@ -26,20 +27,26 @@ function fixture(t: TestContext, settings = {}): OpenConfig {
   writeFileSync(join(cwd, 'fixture.json'), JSON.stringify(settings));
   return { cliPath, cwd, sessionDir: join(cwd, 'sessions'), agentDir: join(cwd, 'config'),
     settings: { settings: { defaultProvider: 'fixture', defaultModel: 'fixture' }, models: {}, extensions: [] },
-    systemPrompt: 'fixture prompt', credentials: { url: 'http://127.0.0.1:9/credentials', token: 'fixture' },
+    systemPrompt: 'fixture prompt', secrets,
     nativeRef: { session_id: randomUUID(), session_file: null }, allowCreate: true };
 }
-function commands(config: OpenConfig): any[] { return readFileSync(join(config.cwd, 'commands.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line)); }
+function commands(config: PiSessionOptions): any[] { return readFileSync(join(config.cwd, 'commands.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line)); }
 
 test('Pi harness owns native identity, preserves existing references and refuses invalid restoration', async t => {
   const { cwd } = fixture(t);
-  const harness = createPiHarness({ cliPath });
-  const config = { root: cwd, cwd, sessionDir: join(cwd, 'sessions'), settings: {}, systemPrompt: 'fixture prompt',
-    nativeRef: null, allowCreate: true };
+  const harness = createPiHarness({ cli_path: cliPath });
+  assert.deepEqual(harness.info, { id: 'pi', label: 'Pi' });
+  assert.throws(() => createPiHarness({ cliPath }), /只接受 cli_path/);
+  const config = { agentId: 'a', root: cwd, cwd, sessionId: randomUUID(), settings: {}, systemPrompt: 'fixture prompt',
+    nativeRef: null, allowCreate: true, secrets, mcpServers: [] };
+  harness.prepare(config);
+  assert(existsSync(join(cwd, 'pi-config')) && existsSync(join(cwd, 'sessions')), 'Pi owns its directories beneath the Agent root');
   const first = harness.createSession(config);
   const ref = first.nativeRef as { session_id: string; session_file: string | null };
   assert.match(ref.session_id, /^[0-9a-f-]{36}$/); assert.equal(ref.session_file, null);
-  const legacyRef = { session_id: randomUUID(), session_file: join(config.sessionDir, 'existing.jsonl') };
+  const legacyRef = { session_id: randomUUID(), session_file: join(cwd, 'sessions', config.sessionId, 'existing.jsonl') };
+  assert.deepEqual(harness.describeSession(legacyRef), { history: legacyRef.session_file });
+  assert.deepEqual(harness.describeSession({ thread: 'not-a-pi-reference' }), { history: null });
   const restored = harness.createSession({ ...config, nativeRef: legacyRef, allowCreate: false });
   assert.deepEqual(restored.nativeRef, legacyRef);
   assert.throws(() => harness.createSession({ ...config, allowCreate: false }), /缺少 Pi 会话引用/);
@@ -66,6 +73,7 @@ test('Pi RPC transport starts, steers, maps safe events and restores the exact p
   assert.deepEqual([...await session.recoverInputs([{ id: 1, text: 'changed input' }])], []);
   assert(commands(config).filter(command => command.type === 'prompt').every(command => command.streamingBehavior === 'steer'));
   assert(events.some(event => event.type === 'text')); assert(events.some(event => event.type === 'tool'));
+  assert(events.some(event => event.type === 'activity' && event.phase === 'turn_start'), 'native events map to shared phases');
   assert(!JSON.stringify(events).includes('must-not-be-exposed'));
   await session.abort(); await session.close();
   const restored = create({ ...config, allowCreate: false, nativeRef: state.nativeRef });
@@ -85,7 +93,7 @@ test('known preflight rejections differ from ambiguous process exits', async t =
   await assert.rejects(session.sendInput({ id: 3, text: 'CRASH' }), error => error instanceof InputError && error.kind === 'unknown');
 });
 
-test('hot selection reads fresh state after an overlapping probe and exposes only safe model metadata', async t => {
+test('live configuration reads fresh state after an overlapping probe and exposes only safe model metadata', async t => {
   const config = fixture(t, { stateDelayMs: 80, modelDelayMs: 20, probeOnModel: true, thinkingClamp: 'low', models: [
     { provider: 'fixture', id: 'fixture', name: 'First', headers: { authorization: 'must-not-be-exposed' } },
     { provider: 'other', id: 'second', name: 'Second' },
@@ -94,7 +102,12 @@ test('hot selection reads fresh state after an overlapping probe and exposes onl
   assert.deepEqual(await session.getAvailableModels(), [
     { provider: 'fixture', id: 'fixture', name: 'First' }, { provider: 'other', id: 'second', name: 'Second' },
   ]);
-  const result = await session.updateSelection({ provider: 'other', model: 'second', thinking_level: 'max' });
+  assert.deepEqual(await session.readLiveConfig(), { config: { provider: 'fixture', model: 'fixture', thinking_level: 'medium' },
+    options: { available_models: await session.getAvailableModels() } });
+  for (const input of [{}, { system_prompt: 'restart' }, { provider: 'other', model: 'second', extensions: [] }]) {
+    await assert.rejects(session.applyLiveConfig(input), RestartRequiredError);
+  }
+  const result = await session.applyLiveConfig({ provider: 'other', model: 'second', thinking_level: 'max' });
   assert.deepEqual(result.state.model, { provider: 'other', id: 'second' });
   assert.equal(result.state.thinkingLevel, 'low');
   assert.deepEqual(commands(config).filter(command => command.type.startsWith('set_')).map(({ type, provider, modelId, level }) =>

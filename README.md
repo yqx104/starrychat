@@ -21,7 +21,7 @@ starrychat/
 │   │   ├── tests/      服务测试
 │   │   ├── contracts/  运行器公共接口与错误类型
 │   │   └── frontend/   React/Vite 客户端前端
-│   └── pi-adaptor/     Pi 原生 RPC 的会话适配库
+│   └── pi-adaptor/     Pi 运行器适配库
 ├── agents/pi/           内置默认 Pi Agent
 │   └── upstream/        与指定提交一致的 Pi 上游源码快照
 ├── localdeploy/         本机启停脚本及各服务运行文件（Git 忽略）
@@ -34,17 +34,17 @@ starrychat/
 | [IM 后端](server/backend/im/README.md) | Go 服务，用 MySQL 保存参与者、会话和消息，提供统一消息接口与消息事件。 |
 | [Trigger](server/backend/trigger/README.md) | 独立 Go 模块，接收 channel 消息并向订阅的 Agent 投递；首版来源为 IM 单聊和群聊。 |
 | [默认 Pi Agent](agents/pi/README.md) | 未修改的 Pi 上游源码与构建入口，通过原生 RPC 执行模型与工具并保存会话历史。 |
-| [客户端 Adaptor](client/adaptor/README.md) | 接入 IM Agent，接收与持久化消息，管理主会话、派发与恢复，提供通用 IM MCP 工具。 |
-| [运行器公共接口](client/adaptor/contracts/README.md) | 配置管理、会话、回执、事件、恢复核对和 MCP 连接契约，不依赖具体 Agent。 |
-| [Pi 适配库](client/pi-adaptor/README.md) | 通过公开 SDK 管理 Pi 私有配置，封装原生 RPC、steer、事件与历史核对，负责 Pi 私有 MCP 接入。 |
+| [客户端 Adaptor](client/adaptor/README.md) | 接入 IM Agent 并选择运行器，接收与持久化消息，管理主会话、派发与恢复，提供通用 IM MCP 工具；只包含与运行器无关的逻辑。 |
+| [运行器公共接口](client/adaptor/contracts/README.md) | 配置管理、私密数据句柄、会话、热更新、回执、事件、恢复核对和 MCP 连接契约，不依赖具体运行器。 |
+| [Pi 适配库](client/pi-adaptor/README.md) | 实现 Pi 运行器：通过公开 SDK 管理 Pi 私有配置、目录和凭据服务，封装原生 RPC、steer、事件与历史核对，负责 Pi 私有 MCP 接入。 |
 
 IM 只承担聊天职责。Trigger 承担触发和路由职责。Pi 的底层库留在默认 Agent 边界内，IM 和 Trigger 不依赖 Pi。
 
-每个 Agent 复用 `enabled` 统一控制连接与 Pi 运行，配置完整后打开独立主 session。不同 IM 会话的输入汇入所属 Agent 的主 session，默认 steer。模型通过 `im_send_message` 显式发言，其他执行输出仍在本机展示；主子 session 与派活暂未实现。
+每个 Agent 在接入时选择运行器（harness），之后不能更换；目前只注册了 Pi。每个 Agent 用同一个 `enabled` 同时控制连接和运行器实例，配置完整后打开独立的主 session。不同 IM 会话的输入汇入所属 Agent 的主 session，默认 steer。模型通过 `im_send_message` 显式发言，其他执行输出仍在本机展示；主子 session 与派活暂未实现。
 
 已配置本机脚本的环境可使用 `./localdeploy/start.sh` 按 Trigger → IM → IM Web → adaptor → adaptor Web 启动，`./localdeploy/stop.sh` 按相反顺序停止。默认 IM 页面为 `http://127.0.0.1:5173/`，客户端页面为 `http://127.0.0.1:5174/`；IM、Trigger、adaptor 后端分别监听 `4180`、`4182`、`4183`；MySQL 独立运行。脚本和私有配置不随仓库分发；直接启动命令见各模块 README。停止 adaptor 时需等待其管理的 Pi 进程退出。
 
-adaptor 在现有 HTTP 服务的 `/mcp` 提供通用 IM MCP 能力：身份查询、会话列表、会话详情及成员、参与者列表、消息分页和发送（支持引用与 @）。MCP 访问凭据绑定 IM Agent，由 adaptor 复用该 Agent 的 IM 登录态；pi-adaptor 将连接配置写入实例私有 `mcp.json`，Pi 原生 MCP 客户端加载工具。查询读取 IM 完整历史，Trigger 继续负责新消息唤醒。skill + CLI 方案已废弃；本期只接入 Pi，Codex 和 Claude Code 的接入后续再做，通用 MCP 服务不依赖 Pi 进程。
+adaptor 在现有 HTTP 服务的 `/mcp` 提供通用 IM MCP 能力：身份查询、会话列表、会话详情及成员、参与者列表、消息分页和发送（支持引用与 @）。MCP 访问凭据绑定 IM Agent，由 adaptor 复用该 Agent 的 IM 登录态；adaptor 只向运行器传递连接信息，pi-adaptor 将其写入实例私有的 `mcp.json`，由 Pi 原生 MCP 客户端加载工具。查询读取 IM 完整历史，Trigger 继续负责新消息唤醒。skill + CLI 方案已废弃。Codex、Claude Code 等运行器以独立的适配包实现运行器公共接口后，在 adaptor 的注册入口和前端表单中登记即可；通用 MCP 服务不依赖任何运行器进程。
 
 ## 首版触发范围
 
@@ -57,7 +57,7 @@ Agent 可以通过 MCP 的 `mentioned_agent_ids` 显式 @ 其他 Agent；引用�
 
 ## 当前状态
 
-各业务模块保留独立边界；Pi 构建 workspace 和八个上游包只服务于 Pi harness。adaptor 管理账号和会话绑定，pi-adaptor 管理具体 Pi 实例，IM 和 Trigger 不依赖 Pi。
+各业务模块保留独立边界；Pi 构建 workspace 和八个上游包只服务于 Pi harness。adaptor 管理账号、运行器选择和会话绑定，只在 `src/cmd/harnesses.ts` 引用具体运行器；pi-adaptor 管理具体的 Pi 实例。IM 和 Trigger 不依赖 Pi。
 
 Pi 的来源、提交、许可证和构建要求见 [来源说明](agents/pi/README.md)。`agents/pi/upstream/` 保持与记录的上游提交逐字节一致，后续集成改动只放在适配层；`npm run check:pi-upstream` 校验源码，构建和 adaptor 测试也会先执行此检查。`npm run build:adaptor` 构建完整客户端，`npm run test:adaptor` 验证 RPC 生命周期、派发、恢复及真实 Pi 配合本地模拟模型的工具执行。外部模型服务与个人凭据需在本机另行配置验证。已有 adaptor SQLite 的结构变更按 AGENTS.md 停服、备份后在本机直接执行，验证完成后删除备份，具体操作见 [adaptor 说明](client/adaptor/README.md)。IM 已完成账号、JWT 七天滚动续期与持久化 Trigger 同步，启动命令见 [IM 说明](server/backend/im/README.md)。
 

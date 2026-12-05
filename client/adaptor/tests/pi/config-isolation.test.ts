@@ -8,14 +8,15 @@ import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
-import { Store } from '../src/repository/store.ts';
-import { Sessions } from '../src/service/sessions.ts';
-import { Dispatcher } from '../src/service/dispatch.ts';
-import { prepareAgentDirectories } from '../src/service/directories.ts';
+import { Store } from '../../src/repository/store.ts';
+import { Sessions } from '../../src/service/sessions.ts';
+import { Dispatcher } from '../../src/service/dispatch.ts';
+import { prepareAgentDirectories } from '../../src/service/directories.ts';
 import { piDirectories } from '@starrychat/pi-adaptor';
-import { createApp } from '../src/http/server.ts';
-import { Agents } from '../src/service/agents.ts';
-import { Connections } from '../src/service/connections.ts';
+import { createApp } from '../../src/http/server.ts';
+import { Agents } from '../../src/service/agents.ts';
+import { Connections } from '../../src/service/connections.ts';
+import { createHarnesses } from '../../src/cmd/harnesses.ts';
 
 async function until(condition: () => boolean, description: string) {
   for (let i = 0; i < 300; i++) { if (condition()) return; await delay(25); }
@@ -28,11 +29,12 @@ test('private Pi configuration gates dispatch, ignores host keys and isolates tw
   t.after(() => { if (oldKey === undefined) delete process.env.DEEPSEEK_API_KEY; else process.env.DEEPSEEK_API_KEY = oldKey; });
   const directory = mkdtempSync(join(tmpdir(), 'adaptor-private-config-'));
   const path = join(directory, 'db.sqlite');
-  const db = new DatabaseSync(path); db.exec(readFileSync(new URL('../sql/schema.sql', import.meta.url), 'utf8')); db.close();
+  const db = new DatabaseSync(path); db.exec(readFileSync(new URL('../../sql/schema.sql', import.meta.url), 'utf8')); db.close();
   const store = new Store(path);
   const config = { address: '127.0.0.1:4183', im_base_url: 'http://127.0.0.1:9', trigger_ws_url: 'ws://127.0.0.1:9',
     adaptor_id: 'test', sqlite_path: path, agent_root: join(directory, 'agents'),
-    pi_cli_path: fileURLToPath(new URL('../../pi-adaptor/dist/session/rpc-entry.js', import.meta.url)) };
+    harnesses: { pi: { cli_path: fileURLToPath(new URL('../../../pi-adaptor/dist/session/rpc-entry.js', import.meta.url)) } } };
+  const harnesses = createHarnesses(config, directory);
   const requests: Array<{ key: string | undefined; body: any }> = [];
   const model = createServer(async (request, response) => {
     const chunks = []; for await (const chunk of request) chunks.push(chunk);
@@ -42,7 +44,7 @@ test('private Pi configuration gates dispatch, ignores host keys and isolates tw
   });
   model.listen(0, '127.0.0.1'); await once(model, 'listening');
   const address = model.address(); assert(address && typeof address === 'object');
-  let sessions = new Sessions(store, config); let dispatcher = new Dispatcher(store, sessions);
+  let sessions = new Sessions(store, config, harnesses); let dispatcher = new Dispatcher(store, sessions);
   sessions.onReady = id => dispatcher.wake(id); dispatcher.start();
   const connections = new Connections(store, config);
   const http = createApp(config, new Agents(store, config, connections, sessions), sessions, () => store.checkHealth());
@@ -50,7 +52,7 @@ test('private Pi configuration gates dispatch, ignores host keys and isolates tw
   const httpAddress = http.address(); assert(httpAddress && typeof httpAddress === 'object');
   const runtimeRequest = async (id: string, input?: object, status = 200) => {
     const response = await fetch(`http://127.0.0.1:${httpAddress.port}/agents/${id}/runtime`, input ? {
-      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ harness: 'pi', config: input }),
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ config: input }),
     } : undefined);
     const text = await response.text(); assert.equal(response.status, status, text);
     assert(!text.includes('agent-a-') && !text.includes('agent-b-'), 'HTTP must not echo keys');
@@ -64,10 +66,10 @@ test('private Pi configuration gates dispatch, ignores host keys and isolates tw
     rmSync(directory, { recursive: true, force: true });
   });
   for (const id of ['a', 'b']) {
-    store.add({ agent_id: id, name: id, username: id, token: 'private-im-token', expires_at: Date.now() + 3600000 });
-    prepareAgentDirectories(config, id);
+    store.add({ agent_id: id, name: id, username: id, token: 'private-im-token', expires_at: Date.now() + 3600000 }, 'pi',
+      prepareAgentDirectories(config, id).cwd);
   }
-  await sessions.configure('a', { harness: 'pi', config: { system_prompt: 'Agent A identity' } });
+  await sessions.configure('a', { config: { system_prompt: 'Agent A identity' } });
   await until(() => sessions.view('a').status === 'unconfigured', 'empty config must be unconfigured');
   assert.equal(sessions.current('a'), undefined);
   const original = store.session('a')!;
@@ -76,14 +78,14 @@ test('private Pi configuration gates dispatch, ignores host keys and isolates tw
     mentioned_agent_ids: ['a'], quoted_message_id: null, created_at: Date.now() } });
   dispatcher.wake('a'); await delay(50);
   assert.equal(store.nextInput('a')!.state, 'pending'); assert.equal(requests.length, 0);
-  await sessions.configure('a', { harness: 'pi', config: { provider: 'deepseek', model: 'deepseek-v4-pro' } });
+  await sessions.configure('a', { config: { provider: 'deepseek', model: 'deepseek-v4-pro' } });
   await until(() => sessions.view('a').status === 'unconfigured', 'host DeepSeek credentials must not make the model available');
   assert.equal(sessions.view('a').model, null); assert.equal(sessions.current('a'), undefined);
   const aDir = join(config.agent_root, 'a', 'pi-config');
   // Legacy files cannot override SQLite, even when corrupt.
   mkdirSync(aDir, { recursive: true });
   writeFileSync(join(aDir, 'auth.json'), '{invalid');
-  await sessions.configure('a', { harness: 'pi', config: { provider: 'missing-provider', model: 'missing-model' } });
+  await sessions.configure('a', { config: { provider: 'missing-provider', model: 'missing-model' } });
   assert.equal(sessions.view('a').status, 'unconfigured', 'an unknown model must remain editable without a fallback');
   assert.equal(requests.length, 0);
   for (const id of ['a', 'b']) {
@@ -119,14 +121,14 @@ test('private Pi configuration gates dispatch, ignores host keys and isolates tw
   await runtimeRequest('a', { provider: 'local-only', model: 'local-model', clear_api_key: true });
   store.enable('a', true); await sessions.reconcile('a');
   assert.equal(sessions.view('a').status, 'unconfigured');
-  assert.equal((await runtimeRequest('a')).model_options.find((p: any) => p.id === 'local-only').has_api_key, false);
+  assert.equal((await runtimeRequest('a')).options.model_options.find((p: any) => p.id === 'local-only').has_api_key, false);
   assert.equal(sessions.view('b').status, 'idle');
   dispatcher.stop(); await sessions.close(); await dispatcher.drain();
   // Remove only A's selection: its history and B's valid configuration cannot supply a fallback model.
   const savedA = store.configuration('a');
   (savedA.settings as any).settings = {};
-  store.configure('a', 'pi', store.session('a')!.cwd, savedA);
-  sessions = new Sessions(store, config); dispatcher = new Dispatcher(store, sessions);
+  store.configure('a', savedA);
+  sessions = new Sessions(store, config, harnesses); dispatcher = new Dispatcher(store, sessions);
   sessions.onReady = id => dispatcher.wake(id); sessions.startAll(); dispatcher.start();
   await until(() => sessions.view('a').status === 'unconfigured' && sessions.view('b').status === 'idle', 'restart must preserve independent configuration states');
   assert.equal(sessions.view('a').model, null); assert.equal(requests.length, 2, 'history must not replay');

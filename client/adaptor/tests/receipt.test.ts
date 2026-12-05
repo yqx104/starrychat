@@ -24,7 +24,8 @@ test('ACK follows committed SQLite write; failed writes replay; duplicate receip
   const db = new DatabaseSync(path);
   db.exec(readFileSync(new URL('../sql/schema.sql', import.meta.url), 'utf8')); db.close();
   let store = new Store(path);
-  store.add({ agent_id: 'agent-a', name: 'Agent A', username: 'agent_a', token: 'initial-test-token', expires_at: Date.now() + 3600000 });
+  store.add({ agent_id: 'agent-a', name: 'Agent A', username: 'agent_a', token: 'initial-test-token', expires_at: Date.now() + 3600000 },
+    'idle', join(directory, 'agents', 'agent-a', 'workspace'));
   store.db.exec("CREATE TRIGGER fail_receipt BEFORE INSERT ON inbox BEGIN SELECT RAISE(ABORT,'test disk write failure'); END");
   const server = new WebSocketServer({ port: 0, host: '127.0.0.1' });
   await once(server, 'listening');

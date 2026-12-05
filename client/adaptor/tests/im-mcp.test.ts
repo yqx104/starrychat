@@ -15,6 +15,7 @@ import { Sessions } from '../src/service/sessions.ts';
 import { Connections } from '../src/service/connections.ts';
 import { Agents } from '../src/service/agents.ts';
 import { createApp } from '../src/http/server.ts';
+import { idleHarness } from './fixtures/harness.ts';
 
 const a = '01900000-0000-7000-8000-000000000001';
 const b = '01900000-0000-7000-8000-000000000002';
@@ -66,9 +67,11 @@ test('standard HTTP MCP tools bind identities, renew IM auth, paginate full hist
   const imAddress = im.address(); assert(imAddress && typeof imAddress === 'object');
   const config = { address: '127.0.0.1:0', adaptor_id: 'mcp-test', sqlite_path: dbPath, agent_root: join(root, 'agents'),
     im_base_url: `http://127.0.0.1:${imAddress.port}`, trigger_ws_url: 'ws://127.0.0.1:9' };
-  for (const [id, label] of [[a, 'a'], [b, 'b']]) store.add({ agent_id: id, name: label, username: label, token: `im-${label}-initial`, expires_at: Date.now() + 3600000 });
+  for (const [id, label] of [[a, 'a'], [b, 'b']]) {
+    store.add({ agent_id: id, name: label, username: label, token: `im-${label}-initial`, expires_at: Date.now() + 3600000 }, 'idle', join(config.agent_root, id, 'workspace'));
+  }
   const mcp = new ImMcp(store, config);
-  const sessions = new Sessions(store, config); const connections = new Connections(store, config);
+  const sessions = new Sessions(store, config, [idleHarness()]); const connections = new Connections(store, config);
   const agents = new Agents(store, config, connections, sessions);
   const app = createApp(config, agents, sessions, () => store.checkHealth(), mcp);
   app.listen(0, '127.0.0.1'); await once(app, 'listening');
@@ -129,7 +132,7 @@ test('standard HTTP MCP tools bind identities, renew IM auth, paginate full hist
   assert.equal(uncertain.isError, true); assert.equal(uncertain.structuredContent.error.code, 'SEND_RESULT_UNKNOWN');
   assert.equal(sends, 2, 'no retry after the remote server saved a message and disconnected');
   store.enable(a, false);
-  assert.equal((await tool(first, 'im_whoami')).structuredContent.participant.participant_id, a, 'MCP is independent of Pi enablement');
+  assert.equal((await tool(first, 'im_whoami')).structuredContent.participant.participant_id, a, 'MCP is independent of harness enablement');
   const lastToken = store.agent(a)!.token;
   store.credentials(a, 'im-a-reauthenticated', Date.now() + 86400000);
   store.renewCredentials(a, lastToken, 'im-a-stale-response', Date.now() + 8 * 86400000);

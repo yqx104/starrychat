@@ -9,10 +9,11 @@ import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 import { WebSocketServer } from 'ws';
-import { Store } from '../src/repository/store.ts';
-import { Sessions } from '../src/service/sessions.ts';
-import { Dispatcher } from '../src/service/dispatch.ts';
-import { Connections } from '../src/service/connections.ts';
+import { Store } from '../../src/repository/store.ts';
+import { Sessions } from '../../src/service/sessions.ts';
+import { Dispatcher } from '../../src/service/dispatch.ts';
+import { Connections } from '../../src/service/connections.ts';
+import { createHarnesses } from '../../src/cmd/harnesses.ts';
 
 async function until(condition: () => boolean, description: string) {
   for (let i = 0; i < 400; i++) { if (condition()) return; await delay(25); }
@@ -55,16 +56,17 @@ test('WS → SQLite ACK → Dispatcher → real Pi RPC → local model/tool → 
   const trigger = new WebSocketServer({ port: 0, host: '127.0.0.1' }); await once(trigger, 'listening');
   const triggerAddress = trigger.address(); assert(typeof triggerAddress === 'object');
   const path = join(directory, 'adaptor.sqlite'); const db = new DatabaseSync(path);
-  db.exec(readFileSync(new URL('../sql/schema.sql', import.meta.url), 'utf8')); db.close();
+  db.exec(readFileSync(new URL('../../sql/schema.sql', import.meta.url), 'utf8')); db.close();
   const store = new Store(path);
   const config = { address: '127.0.0.1:4183', im_base_url: 'http://127.0.0.1:9', trigger_ws_url: `ws://127.0.0.1:${triggerAddress.port}`,
     adaptor_id: 'real-pi-test', sqlite_path: path, agent_root: agentRoot,
-    pi_cli_path: fileURLToPath(new URL('../../pi-adaptor/dist/session/rpc-entry.js', import.meta.url)) };
-  store.add({ agent_id: 'a', name: 'a', username: 'a', token: 'private-im-test-token', expires_at: Date.now() + 3600000 });
-  store.configure('a', 'pi', workspace, { settings: { settings, models, extensions: [] },
+    harnesses: { pi: { cli_path: fileURLToPath(new URL('../../../pi-adaptor/dist/session/rpc-entry.js', import.meta.url)) } } };
+  const harnesses = createHarnesses(config, directory);
+  store.add({ agent_id: 'a', name: 'a', username: 'a', token: 'private-im-test-token', expires_at: Date.now() + 3600000 }, 'pi', workspace);
+  store.configure('a', { settings: { settings, models, extensions: [] },
     auth: { 'local-mvp-test': { type: 'api_key', key: 'local-test-key' }, 'local-mvp-other': { type: 'api_key', key: 'local-test-key' } },
     systemPrompt: 'Use the available tools to complete the user request.' });
-  let sessions = new Sessions(store, config); let dispatcher = new Dispatcher(store, sessions);
+  let sessions = new Sessions(store, config, harnesses); let dispatcher = new Dispatcher(store, sessions);
   sessions.onReady = id => dispatcher.wake(id);
   const connections = new Connections(store, config, id => dispatcher.wake(id));
   t.after(async () => {
@@ -105,8 +107,9 @@ test('WS → SQLite ACK → Dispatcher → real Pi RPC → local model/tool → 
   assert.equal(store.agent('a')!.enabled, 1); assert(sessions.current('a'));
   const running = sessions.current('a'); const beforeSwitch = sessions.view('a').session!;
   const options = await sessions.runtimeConfig('a');
-  assert(options.hot_update); assert(options.available_models.some(item => item.provider === 'local-mvp-other' && item.id === 'local-next'));
-  await sessions.configure('a', { harness: 'pi', config: { provider: 'local-mvp-other', model: 'local-next', thinking_level: 'high' } });
+  assert(options.live);
+  assert((options.options.available_models as any[]).some(item => item.provider === 'local-mvp-other' && item.id === 'local-next'));
+  await sessions.configure('a', { config: { provider: 'local-mvp-other', model: 'local-next', thinking_level: 'high' } });
   assert.equal(sessions.current('a'), running); assert.deepEqual(sessions.view('a').session, beforeSwitch);
   assert.equal(sessions.view('a').status, 'busy'); assert.equal(sessions.view('a').thinking_level, 'high');
   assert.equal(requests[0].model, 'local-model');
@@ -118,17 +121,20 @@ test('WS → SQLite ACK → Dispatcher → real Pi RPC → local model/tool → 
   assert(requests.slice(1).every(body => body.reasoning_effort === 'high'));
   const original = sessions.view('a').session!;
   assert.equal(original.cwd, workspace);
-  assert(original.native_ref!.session_file!.startsWith(join(agentRoot, 'a', 'sessions', original.session_id) + '/'));
+  assert(original.history!.startsWith(join(agentRoot, 'a', 'sessions', original.session_id) + '/'));
+  const nativeId = JSON.parse(store.session('a')!.native_ref_json!).session_id;
   assert.equal(existsSync(join(directory, 'proof.txt')), false);
   const events = sessions.readEvents(original.session_id, 0).events;
   assert(events.some(event => event.type === 'tool' && event.tool === 'write'));
   assert(events.some(event => event.type === 'text' && event.text?.includes('MVP verified')));
+  assert(events.some(event => event.type === 'activity' && event.phase === 'turn_end'), 'native events map to shared phases');
   assert(!JSON.stringify({ events, view: sessions.view('a') }).includes('local-test-key'));
   dispatcher.stop(); await sessions.close(); await dispatcher.drain();
   assert(inbox().every(input => input.state === 'accepted'));
-  sessions = new Sessions(store, config); dispatcher = new Dispatcher(store, sessions); sessions.onReady = id => dispatcher.wake(id);
+  sessions = new Sessions(store, config, harnesses); dispatcher = new Dispatcher(store, sessions); sessions.onReady = id => dispatcher.wake(id);
   await sessions.reconcile('a'); dispatcher.start();
-  assert.equal(sessions.view('a').session!.native_ref!.session_id, original.native_ref!.session_id);
+  assert.equal(JSON.parse(store.session('a')!.native_ref_json!).session_id, nativeId);
+  assert.equal(sessions.view('a').session.history, original.history);
   assert.deepEqual(sessions.view('a').model, { provider: 'local-mvp-other', id: 'local-next' });
   assert.equal(sessions.view('a').thinking_level, 'high');
   const count = requests.length; await delay(100); assert.equal(requests.length, count, 'old inputs must not replay');
