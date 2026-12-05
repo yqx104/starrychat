@@ -26,7 +26,7 @@ describe('runtime configuration', () => {
     }
     expect(save).not.toHaveBeenCalled();
   });
-  it('preserves a saved key when left empty and submits the prompt and extension configuration', async () => {
+  it('preserves a saved key when left empty and submits the prompt without exposing directories or extensions', async () => {
     let saved: unknown;
     mockApi((_path, options) => {
       if (options.method === 'PATCH') {
@@ -40,12 +40,10 @@ describe('runtime configuration', () => {
     await screen.findByDisplayValue('model-a');
     expect(screen.getByLabelText(/^API Key/)).toHaveProperty('value', '');
     expect(screen.queryByRole('option', { name: 'Pi 默认' })).toBeNull();
+    expect(screen.queryByText('目录与扩展')).toBeNull();
     await user.clear(screen.getByLabelText('系统提示词'));
     await user.type(screen.getByLabelText('系统提示词'), '保持原有系统提示词行为');
     await user.selectOptions(screen.getByLabelText('思考强度'), 'high');
-    await user.click(screen.getByText('目录与扩展'));
-    await user.clear(screen.getByLabelText('扩展绝对路径（可选，每行一个）'));
-    await user.type(screen.getByLabelText('扩展绝对路径（可选，每行一个）'), ' /a.ts\n\n/b.ts ');
     await user.click(screen.getByRole('button', { name: '保存并检查' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith(session));
     expect(saved).toEqual({
@@ -56,7 +54,6 @@ describe('runtime configuration', () => {
         api: 'openai-completions',
         system_prompt: '保持原有系统提示词行为',
         thinking_level: 'high',
-        extensions: ['/a.ts', '/b.ts'],
       },
     });
   });
@@ -129,11 +126,6 @@ describe('runtime configuration', () => {
       expect(screen.getByLabelText(label)).toHaveProperty('disabled', true);
     }
     expect(screen.getByRole('checkbox')).toHaveProperty('disabled', true);
-    await user.click(screen.getByText('目录与扩展'));
-    expect(screen.getByLabelText('扩展绝对路径（可选，每行一个）')).toHaveProperty(
-      'disabled',
-      true,
-    );
     await user.selectOptions(screen.getByLabelText('Provider'), 'other');
     expect(screen.getByLabelText('Model')).toHaveProperty('value', '');
     await user.selectOptions(screen.getByLabelText('Model'), 'model-b');

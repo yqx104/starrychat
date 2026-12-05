@@ -90,7 +90,7 @@ test('real Pi loads private MCP configuration, reads IM context, sends a quoted 
   const settings = { defaultProvider: 'local-mcp-test', defaultModel: 'local-model',
     retry: { enabled: false }, compaction: { enabled: false } };
   store.add({ agent_id: agent, name: 'Pi MCP', username: 'pi-mcp', token: 'private-im-credential', expires_at: Date.now() + 3600000 }, 'pi', directories.cwd);
-  store.configure(agent, { settings: { settings, models, extensions: [] },
+  store.configure(agent, { settings: { settings, models },
     auth: { 'local-mcp-test': { type: 'api_key', key: 'private-model-credential' } }, systemPrompt: 'Use the available tools and IM MCP to complete the user request.' });
   const mcp = new ImMcp(store, config);
   const sessions = new Sessions(store, config, createHarnesses(config, root), id => [mcp.connection(id)]);

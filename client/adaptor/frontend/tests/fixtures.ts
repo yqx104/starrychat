@@ -27,11 +27,9 @@ export const runtime: RuntimeDetails<PiConfig, PiOptions> = {
   config: {
     provider: 'custom',
     model: 'model-a',
-    extensions: ['/extension.ts'],
     system_prompt: '原有提示词',
     thinking_level: 'medium',
   },
-  directories: { cwd: '/workspace', pi_config_dir: '/pi-config', sessions_dir: '/sessions' },
   configuration_issue: null,
   options: {
     model_options: [

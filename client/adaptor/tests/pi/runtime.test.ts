@@ -45,7 +45,7 @@ function setup(t: TestContext) {
     const { cwd, pi_config_dir } = piDirectories(prepareAgentDirectories(config, id));
     writeFileSync(join(cwd, 'fixture.json'), JSON.stringify(fixture));
     store.add({ agent_id: id, username: id, name: id, token: 'private-im-token', expires_at: Date.now() + 3600000 }, 'pi', cwd);
-    store.configure(id, { settings: { settings: { defaultProvider: 'fixture', defaultModel: 'fixture' }, models: {}, extensions: [] },
+    store.configure(id, { settings: { settings: { defaultProvider: 'fixture', defaultModel: 'fixture' }, models: {} },
       auth: {}, systemPrompt: 'fixture prompt' });
     return cwd;
   };
@@ -183,6 +183,7 @@ test('runtime HTTP API enforces config lifecycle, exposes safe events and valida
   await request('/agents/a/runtime', 'PATCH', { ...runtime, cwd: f.directory }, 400);
   await request('/agents/a/runtime', 'PATCH', { ...runtime, harness: 'pi' }, 400);
   await request('/agents/a/runtime', 'PATCH', { config: { pi_config_dir: f.directory } }, 400);
+  await request('/agents/a/runtime', 'PATCH', { config: { extensions: ['/a.ts'] } }, 400);
   await request('/agents/a/runtime', 'PATCH', { config: { provider: 'only-provider' } }, 400);
   assert.deepEqual(f.store.session('a'), beforeConfig);
   await request('/agents/a/runtime', 'PATCH', runtime, 409);
@@ -263,7 +264,7 @@ test('hot updates reject new models and other fields, and concurrent saves follo
   const before = f.store.configuration('a');
   for (const config of [
     { provider: 'new', model: 'new' }, { provider: '', model: '' }, { provider: 'fixture' }, { thinking_level: 'invalid' }, {},
-    ...Object.entries({ system_prompt: 'new prompt', extensions: [], base_url: '', api: '', api_key: 'secret', clear_api_key: true })
+    ...Object.entries({ system_prompt: 'new prompt', base_url: '', api: '', api_key: 'secret', clear_api_key: true })
       .map(([key, value]) => ({ ...hotSelection.config, [key]: value })),
   ]) await assert.rejects(f.sessions.configure('a', { config }), /运行中|同时填写|思考强度无效/);
   assert.deepEqual(f.store.configuration('a'), before); assert(f.sessions.current('a'));

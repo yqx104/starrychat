@@ -83,7 +83,7 @@ test('agent HTTP routes preserve login, identity checks, enablement and safe res
   assert.equal(store.session('a')!.harness, 'idle', 'the harness is fixed when the Agent is connected');
   assert.deepEqual(readdirSync(join(root, 'a')).sort(), ['idle-data', 'workspace']);
   writeFileSync(join(root, 'a', 'workspace', 'keep.txt'), 'existing work');
-  assert.equal((await request('/agents/a/runtime')).directories.cwd, join(root, 'a', 'workspace'));
+  assert.equal((await request('/agents/a/main-session')).session.cwd, join(root, 'a', 'workspace'));
   for (let i = 0; i < 120 && connections.status('a').connection_state !== 'online'; i++) await delay(25);
   assert.equal(connections.status('a').connection_state, 'online');
   assert.equal(store.agent('a')!.token, 'private-renewed-token');

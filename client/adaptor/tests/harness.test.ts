@@ -29,9 +29,9 @@ function fixture(t: TestContext) {
   const harness: Harness = {
     info: { id: 'fixture', label: 'Fixture' },
     prepare(context) { mkdirSync(join(context.root, 'fixture-data'), { recursive: true }); },
-    readConfig(context, stored) {
+    readConfig(_context, stored) {
       return { config: { ...(stored.settings as Record<string, unknown>) }, options: { choices: ['one', 'two'] },
-        directories: { cwd: context.cwd }, configuration_issue: null };
+        configuration_issue: null };
     },
     validateConfig(input) {
       if (!input || typeof (input as { flavour?: unknown }).flavour !== 'string') throw new ConfigurationError('flavour required');

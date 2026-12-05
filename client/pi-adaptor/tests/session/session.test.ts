@@ -26,7 +26,7 @@ function fixture(t: TestContext, settings = {}): PiSessionOptions {
   });
   writeFileSync(join(cwd, 'fixture.json'), JSON.stringify(settings));
   return { cliPath, cwd, sessionDir: join(cwd, 'sessions'), agentDir: join(cwd, 'config'),
-    settings: { settings: { defaultProvider: 'fixture', defaultModel: 'fixture' }, models: {}, extensions: [] },
+    settings: { settings: { defaultProvider: 'fixture', defaultModel: 'fixture' }, models: {} },
     systemPrompt: 'fixture prompt', secrets,
     nativeRef: { session_id: randomUUID(), session_file: null }, allowCreate: true };
 }
@@ -104,7 +104,7 @@ test('live configuration reads fresh state after an overlapping probe and expose
   ]);
   assert.deepEqual(await session.readLiveConfig(), { config: { provider: 'fixture', model: 'fixture', thinking_level: 'medium' },
     options: { available_models: await session.getAvailableModels() } });
-  for (const input of [{}, { system_prompt: 'restart' }, { provider: 'other', model: 'second', extensions: [] }]) {
+  for (const input of [{}, { system_prompt: 'restart' }, { provider: 'other', model: 'second', api_key: 'secret' }]) {
     await assert.rejects(session.applyLiveConfig(input), RestartRequiredError);
   }
   const result = await session.applyLiveConfig({ provider: 'other', model: 'second', thinking_level: 'max' });

@@ -30,7 +30,6 @@ export function PiConfigDialog({ agentId, onSaved, onClose }: ConfigDialogProps)
   const [apiType, setApiType] = useState('');
   const [apiKey, setApiKey] = useState('');
   const [clearKey, setClearKey] = useState(false);
-  const [extensions, setExtensions] = useState('');
   const [thinkingLevel, setThinkingLevel] = useState<ThinkingLevel>('medium');
   const [promptText, setPromptText] = useState('');
   const [urlEdited, setUrlEdited] = useState(false);
@@ -47,7 +46,6 @@ export function PiConfigDialog({ agentId, onSaved, onClose }: ConfigDialogProps)
         const config = value.config;
         setProvider(config.provider ?? '');
         setModel(config.model ?? '');
-        setExtensions(config.extensions?.join('\n') ?? '');
         setThinkingLevel(config.thinking_level);
         setPromptText(config.system_prompt);
         const preset = defaults(
@@ -118,10 +116,6 @@ export function PiConfigDialog({ agentId, onSaved, onClose }: ConfigDialogProps)
               : {}),
             system_prompt: promptText,
             thinking_level: thinkingLevel,
-            extensions: extensions
-              .split('\n')
-              .map((value) => value.trim())
-              .filter(Boolean),
           };
       const state = await updateRuntime(agentId, { config: { ...config } });
       setApiKey('');
@@ -318,33 +312,6 @@ export function PiConfigDialog({ agentId, onSaved, onClose }: ConfigDialogProps)
             onChange={setPromptText}
             hint="必填，保存后替换提示词主体。项目指令、Skills 和工作目录仍会追加。UTF-8 上限 1 MiB。"
           />
-          <details className="runtime-advanced">
-            <summary>目录与扩展</summary>
-            <label htmlFor="runtime-cwd">工作目录</label>
-            <textarea id="runtime-cwd" rows={2} readOnly value={data?.directories.cwd ?? ''} />
-            <label htmlFor="runtime-directory">Pi 资源目录</label>
-            <textarea
-              id="runtime-directory"
-              rows={2}
-              readOnly
-              value={data?.directories.pi_config_dir ?? ''}
-            />
-            <label htmlFor="runtime-sessions">会话历史目录</label>
-            <textarea
-              id="runtime-sessions"
-              rows={2}
-              readOnly
-              value={data?.directories.sessions_dir ?? ''}
-            />
-            <label htmlFor="runtime-extensions">扩展绝对路径（可选，每行一个）</label>
-            <textarea
-              id="runtime-extensions"
-              rows={3}
-              disabled={hotUpdate}
-              value={extensions}
-              onChange={(event) => setExtensions(event.target.value)}
-            />
-          </details>
         </fieldset>
         <p className="field-hint">
           {hotUpdate

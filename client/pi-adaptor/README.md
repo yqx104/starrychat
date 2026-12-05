@@ -60,7 +60,7 @@ adaptor 只管理 `<agent_root>/<agent_id>/` 和其中的 `workspace/`。`prepar
 
 ## 配置
 
-`PiSettings` 包含 `settings`、`models`、`extensions`，保存在 adaptor `main_session.config_json`；各 Provider 的 API Key／OAuth 保存在 `auth_json`。表单可填写 Provider、Model、思考强度、接口地址（Base URL）、协议、API Key、系统提示词和扩展路径。Provider 与 Model 必须同时填写；显式清空两项后回到待配置，认证保留。内置模型保留 Pi 的能力和兼容参数，已有自定义模型的其他参数也保留。Base URL 不能包含请求路径、查询参数或 URL 认证信息。思考强度保存到 `settings.defaultThinkingLevel`，启动时明确传给 SDK，覆盖历史中的旧选择；实际强度按模型支持范围处理。`readModelOptions()` 只返回可公开的候选和认证是否存在，作为 `options.model_options` 提供给前端。
+`PiSettings` 包含 `settings`、`models`，保存在 adaptor `main_session.config_json`；各 Provider 的 API Key／OAuth 保存在 `auth_json`。表单可填写 Provider、Model、思考强度、接口地址（Base URL）、协议、API Key 和系统提示词；目录与扩展均由程序管理，不通过运行配置表单暴露。Provider 与 Model 必须同时填写；显式清空两项后回到待配置，认证保留。内置模型保留 Pi 的能力和兼容参数，已有自定义模型的其他参数也保留。Base URL 不能包含请求路径、查询参数或 URL 认证信息。思考强度保存到 `settings.defaultThinkingLevel`，启动时明确传给 SDK，覆盖历史中的旧选择；实际强度按模型支持范围处理。`readModelOptions()` 只返回可公开的候选和认证是否存在，作为 `options.model_options` 提供给前端。
 
 API Key 按字面值保存；留空保留已有 Key，显式清除才删除；切换 Provider 不复制 Key，其他 Provider 和 OAuth 数据保留。配置读取只返回 `has_api_key`／`has_oauth`，不回显密钥或认证 headers。`saveRuntimeConfig()` 返回完整配置、认证和独立提示词，由 adaptor 原子持久化。
 

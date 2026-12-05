@@ -16,14 +16,14 @@ test('required prompt preserves Markdown and enforces exactly 1 MiB of UTF-8', (
 });
 
 test('prompt-only edits preserve configuration and auth; omitted or empty initial prompts never enable Pi defaults', () => {
-  const context = { root: '/private/agent', cwd: '/private/agent/workspace' };
+  const context = { agentId: 'a', root: '/private/agent', cwd: '/private/agent/workspace' };
   const stored = { settings: { settings: { defaultProvider: 'p', defaultModel: 'm', retry: { enabled: false } },
-    models: {}, extensions: ['/extension.ts'] }, auth: { p: { type: 'api_key', key: 'secret' } }, systemPrompt: 'old' };
+    models: {} }, auth: { p: { type: 'api_key', key: 'secret' } }, systemPrompt: 'old' };
   const before = structuredClone(stored);
   const saved = saveRuntimeConfig(context, { system_prompt: 'new\n' }, stored);
   assert.equal(saved.systemPrompt, 'new\n');
   assert.deepEqual(saved.auth, stored.auth);
-  assert.deepEqual((saved.settings as any).extensions, ['/extension.ts']);
+  assert.deepEqual((saved.settings as any).settings.retry, { enabled: false });
   assert.equal((saved.settings as any).settings.defaultModel, 'm');
   assert.deepEqual(stored, before, 'validation/normalization cannot mutate the persisted snapshot');
   assert.throws(() => saveRuntimeConfig(context, { system_prompt: ' ' }, stored), /不能为空/);

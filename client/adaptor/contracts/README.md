@@ -4,7 +4,7 @@
 
 - `Harness.info` 提供运行器 ID 和显示名，供接入 Agent 时选择。运行器在接入时写入 `main_session.harness`，之后不能更换。
 - `HarnessContext` 只包含 Agent ID、Agent 根目录 `root` 和工作目录 `cwd`，两者都由 adaptor 管理。`prepare()` 在接入或保存配置时于 `root` 下创建运行器私有目录；其余目录布局完全由运行器决定。
-- `readConfig()`、`validateConfig()` 和 `saveConfig()` 负责读取、校验和保存运行器配置。`ConfigView` 返回给前端的结构是 `{config,options,directories,configuration_issue}`：`config` 是表单值，`options` 是表单所需的安全元数据，二者都由对应运行器的前端表单解释，不能包含凭据。
+- `readConfig()`、`validateConfig()` 和 `saveConfig()` 负责读取、校验和保存运行器配置。`ConfigView` 返回给前端的结构是 `{config,options,configuration_issue}`：`config` 是表单值，`options` 是表单所需的安全元数据，二者都由对应运行器的前端表单解释，不能包含凭据。
 - `StoredConfiguration` 对应 `main_session` 中的三个字段：运行器设置、按条目保存的私密数据和独立提示词，由 adaptor 统一提交到 SQLite。系统提示词是所有运行器共享的 Agent 人设，具体注入方式由运行器决定。
 - `SessionConfig` 在 `HarnessContext` 之外，还传入 adaptor 主会话 ID、设置、提示词、原生引用和 `allowCreate`。`OpenConfig` 另外包含 `SecretStore` 和 `McpConnection[]`。`SecretStore` 只属于本次会话实例：读取返回快照，写入原子合并单个条目，实例关闭后立即失效。运行器自行决定如何把这些数据交给子进程。
 - `Session` 提供打开、输入、状态、事件、中止和关闭。`nativeRef` 是运行器拥有的、可 JSON 序列化的引用，adaptor 只负责保存和回传；创建对象后、打开进程前先保存引用，避免异常退出后丢失会话身份。`describeSession()` 只返回展示用的历史位置，HTTP 不暴露原始引用。

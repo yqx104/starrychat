@@ -83,7 +83,6 @@ export interface ConfigView {
   config: Record<string, unknown>;
   // Safe metadata for the harness form, never credentials.
   options: Record<string, unknown>;
-  directories: Record<string, string>;
   configuration_issue: string | null;
 }
 export interface HarnessInfo { id: string; label: string }

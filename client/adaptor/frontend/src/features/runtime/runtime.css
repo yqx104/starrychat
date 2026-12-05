@@ -200,14 +200,6 @@
   width: auto;
   margin: 0;
 }
-.runtime-advanced {
-  margin-top: 20px;
-}
-.runtime-advanced summary {
-  cursor: pointer;
-  font-size: 13px;
-  color: #52647c;
-}
 .runtime-dialog select:disabled {
   background: #f7f9fc;
   color: #52647c;

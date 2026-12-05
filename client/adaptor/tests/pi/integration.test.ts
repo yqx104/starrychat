@@ -63,7 +63,7 @@ test('WS → SQLite ACK → Dispatcher → real Pi RPC → local model/tool → 
     harnesses: { pi: { cli_path: fileURLToPath(new URL('../../../pi-adaptor/dist/session/rpc-entry.js', import.meta.url)) } } };
   const harnesses = createHarnesses(config, directory);
   store.add({ agent_id: 'a', name: 'a', username: 'a', token: 'private-im-test-token', expires_at: Date.now() + 3600000 }, 'pi', workspace);
-  store.configure('a', { settings: { settings, models, extensions: [] },
+  store.configure('a', { settings: { settings, models },
     auth: { 'local-mvp-test': { type: 'api_key', key: 'local-test-key' }, 'local-mvp-other': { type: 'api_key', key: 'local-test-key' } },
     systemPrompt: 'Use the available tools to complete the user request.' });
   let sessions = new Sessions(store, config, harnesses); let dispatcher = new Dispatcher(store, sessions);

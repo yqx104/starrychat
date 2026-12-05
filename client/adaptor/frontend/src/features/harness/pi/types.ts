@@ -2,7 +2,6 @@ export type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhi
 export interface PiConfig {
   provider?: string;
   model?: string;
-  extensions?: string[];
   system_prompt: string;
   thinking_level: ThinkingLevel;
 }
@@ -35,5 +34,4 @@ export interface PiConfigInput {
   clear_api_key?: boolean;
   system_prompt?: string;
   thinking_level: ThinkingLevel;
-  extensions?: string[];
 }

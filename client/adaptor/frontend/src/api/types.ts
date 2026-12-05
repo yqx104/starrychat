@@ -43,7 +43,6 @@ export interface RuntimeDetails<
   live: boolean;
   config: TConfig;
   options: TOptions;
-  directories: Record<string, string>;
   configuration_issue: string | null;
 }
 export interface MainSession {

@@ -58,8 +58,7 @@ export class PiSession implements Session {
     mkdirSync(this.config.sessionDir, { recursive: true, mode: 0o700 });
     this.runtimeDir = mkdtempSync(join(this.config.sessionDir, '.runtime-'));
     const args = ['--session-dir', this.config.sessionDir,
-      ...(this.ref.session_file ? ['--session', this.ref.session_file] : ['--session-id', this.ref.session_id]),
-      ...(settings.extensions ?? []).flatMap(path => ['--extension', path])];
+      ...(this.ref.session_file ? ['--session', this.ref.session_file] : ['--session-id', this.ref.session_id])];
     try {
       this.credentials = new CredentialServer(this.config.secrets);
       const credentials = await this.credentials.start();

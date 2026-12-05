@@ -59,7 +59,6 @@ test('SQLite prompts replace the base prompt in real Pi, survive edits/restart, 
     const text = await response.text(); assert.equal(response.status, status, text); return JSON.parse(text);
   };
   const prompts = { a: '你是 Agent A。\n  PROMPT_ONLY_A\n', b: '你是 Agent B。\nPROMPT_ONLY_B' };
-  const extension = join(directory, 'extension.mjs'); writeFileSync(extension, 'export default function () {}');
   for (const id of ['a', 'b'] as const) {
     const dirs = piDirectories(prepareAgentDirectories(config, id));
     store.add({ agent_id: id, name: id, username: id, token: 'test-token', expires_at: Date.now() + 3600000 }, 'pi', dirs.cwd);
@@ -72,7 +71,7 @@ test('SQLite prompts replace the base prompt in real Pi, survive edits/restart, 
     writeFileSync(join(dirs.pi_config_dir, 'APPEND_SYSTEM.md'), 'UNWANTED_PRIVATE_APPEND');
     writeFileSync(join(dirs.pi_config_dir, 'AGENTS.md'), `CONTEXT_FOR_${id}`);
     await runtime(id, { provider: 'local-only', model: 'local-model', base_url: `http://127.0.0.1:${address.port}/v1`,
-      api: 'openai-completions', api_key: 'test-key', extensions: [extension], system_prompt: prompts[id], thinking_level: 'high' });
+      api: 'openai-completions', api_key: 'test-key', system_prompt: prompts[id], thinking_level: 'high' });
     assert.equal((await runtime(id)).config.system_prompt, prompts[id]);
     const stored = store.configuration(id);
     (stored.settings as any).models.providers['local-only'].models[0].reasoning = true;
@@ -110,7 +109,6 @@ test('SQLite prompts replace the base prompt in real Pi, survive edits/restart, 
   await runtime('a', { system_prompt: 'REPLACED_A', thinking_level: 'low' });
   assert.equal((await runtime('a')).config.system_prompt, 'REPLACED_A');
   assert.deepEqual(store.configuration('a').auth, saved.auth);
-  assert.deepEqual(JSON.parse(store.session('a')!.config_json).extensions, [extension]);
   assert.equal(JSON.parse(store.session('a')!.config_json).settings.defaultThinkingLevel, 'low');
   await runtime('a', { provider: '', model: '', system_prompt: prompts.a });
   assert.equal((await runtime('a')).config.provider, undefined);

@@ -136,7 +136,7 @@ adaptor 只向运行器传递 `{name,url,headers}`，由运行器决定如何配
 | `PATCH /agents/{id}` | `{enabled:boolean}`；返回 `{agent}` |
 | `POST /agents/{id}/reauthenticate` | `{username,password}`；必须是同一 IM Agent，运行器不变，返回 `{agent}` |
 | `GET /agents/{id}/inbox` | 可选 `before_id`、`limit`（默认 50，最大 100）；返回 `{messages,has_more}`，按本地 ID 降序 |
-| `GET /agents/{id}/runtime` | 返回 `{harness,live,config,options,directories,configuration_issue}`。`config` 是表单值，`options` 是表单所需的安全元数据，两者都由运行器解释，不含密钥。实例运行且支持热更新时 `live=true`，`config`／`options` 叠加运行器回读的实际状态；否则读取 SQLite |
+| `GET /agents/{id}/runtime` | 返回 `{harness,live,config,options,configuration_issue}`。`config` 是表单值，`options` 是表单所需的安全元数据，两者都由运行器解释，不含密钥。实例运行且支持热更新时 `live=true`，`config`／`options` 叠加运行器回读的实际状态；否则读取 SQLite |
 | `PATCH /agents/{id}/runtime` | 只接受 `{config}`，字段由运行器校验；运行器在接入时确定，拒绝客户端指定目录。运行中只能修改运行器允许热更新的字段，直接应用后保存实际状态；停用或待配置时可完整保存。`config.system_prompt` 非空，UTF-8 上限 1 MiB |
 | `GET /agents/{id}/main-session` | 返回主会话 `{session_id,harness,cwd,history}`、状态、模型、实际 `thinking_level`、队列数量、错误和派发阻塞状态；`history` 是运行器提供的展示路径 |
 | `POST /sessions/{id}/abort` | JSON `{}`；中止当前执行，保留进程与 Agent 启用状态 |

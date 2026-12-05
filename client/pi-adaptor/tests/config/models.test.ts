@@ -4,7 +4,7 @@ import { readModelOptions, saveModelConfiguration } from '../../src/config/model
 import { readModelSelection } from '../../src/config/selection.ts';
 
 function fixture() {
-  let config: any = { settings: {}, models: {}, extensions: [] }; let auth: any = {};
+  let config: any = { settings: {}, models: {} }; let auth: any = {};
   const read = (name: string): any => name === 'auth.json' ? auth : name === 'models.json' ? config.models : config.settings;
   const write = (name: string, value: unknown) => { if (name === 'auth.json') auth = value; else config[name === 'models.json' ? 'models' : 'settings'] = value; };
   const save = (input: any) => { ({ config, auth } = saveModelConfiguration(config, auth, input)); };

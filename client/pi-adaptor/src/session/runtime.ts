@@ -49,7 +49,6 @@ export function privateRuntimeFactory(bootstrap: RuntimeBootstrap): CreateAgentS
           { name: 'tool-search', factory: createToolSearchExtension(), builtin: true, replaceable: true },
           { name: 'mcp', factory: createMcpExtension(), builtin: true, replaceable: true },
         ],
-        additionalExtensionPaths: config.extensions,
         systemPrompt: '', appendSystemPrompt: [],
         systemPromptOverride: () => systemPrompt,
       },

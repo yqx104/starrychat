@@ -1,4 +1,4 @@
-import { isAbsolute, join } from 'node:path';
+import { join } from 'node:path';
 import { ConfigurationError, errorMessage, type ConfigView, type HarnessContext, type StoredConfiguration } from '@starrychat/adaptor-contracts';
 import type { PiSettings } from '../model/types.ts';
 import { readModelSelection, thinkingLevels, type ModelSelection, type ThinkingLevel } from './selection.ts';
@@ -20,18 +20,16 @@ export function piSettings(value: unknown): PiSettings {
   for (const part of [config.settings, config.models]) {
     if (part !== undefined && (!part || typeof part !== 'object' || Array.isArray(part))) throw new ConfigurationError('Pi settings 和 models 必须为对象');
   }
-  if (config.extensions !== undefined && (!Array.isArray(config.extensions) || config.extensions.length > 20 ||
-    config.extensions.some(path => typeof path !== 'string' || !isAbsolute(path)))) throw new ConfigurationError('扩展必须是绝对路径数组，最多 20 项');
-  return { settings: config.settings ?? {}, models: config.models ?? {}, extensions: config.extensions ?? [] };
+  return { settings: config.settings ?? {}, models: config.models ?? {} };
 }
 
-export function runtimeSettings(value: unknown): ModelConfiguration & { extensions?: string[] } {
+export function runtimeSettings(value: unknown): ModelConfiguration {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new ConfigurationError('config 必须为对象');
   const input = value as Record<string, unknown>;
-  if (Object.keys(input).some(key => !['provider', 'model', 'thinking_level', 'base_url', 'api', 'api_key', 'clear_api_key', 'system_prompt', 'extensions'].includes(key))) {
-    throw new ConfigurationError('只接受模型、思考强度、接口、API Key、系统提示词和扩展配置；目录由 adaptor 管理');
+  if (Object.keys(input).some(key => !['provider', 'model', 'thinking_level', 'base_url', 'api', 'api_key', 'clear_api_key', 'system_prompt'].includes(key))) {
+    throw new ConfigurationError('只接受模型、思考强度、接口、API Key 和系统提示词配置；目录与扩展由程序管理');
   }
-  const settings: ModelConfiguration & { extensions?: string[] } = {};
+  const settings: ModelConfiguration = {};
   if (input.provider !== undefined || input.model !== undefined) {
     if (typeof input.provider !== 'string' || typeof input.model !== 'string' || !!input.provider.trim() !== !!input.model.trim()) {
       throw new ConfigurationError('provider 和 model 需要同时填写');
@@ -56,30 +54,24 @@ export function runtimeSettings(value: unknown): ModelConfiguration & { extensio
     throw new ConfigurationError('请先填写 Provider 和 Model');
   }
   if (input.system_prompt !== undefined) settings.system_prompt = validateSystemPrompt(input.system_prompt);
-  if (input.extensions !== undefined) {
-    if (!Array.isArray(input.extensions) || input.extensions.length > 20 || input.extensions.some(path => typeof path !== 'string' || !isAbsolute(path))) {
-      throw new ConfigurationError('扩展必须是绝对路径数组，最多 20 项');
-    }
-    settings.extensions = input.extensions;
-  }
   return settings;
 }
 
-export function readRuntimeConfig(context: HarnessContext, stored: StoredConfiguration): ConfigView {
+export function readRuntimeConfig(_context: HarnessContext, stored: StoredConfiguration): ConfigView {
   const config = piSettings(stored.settings);
   let selection: ModelSelection = {}; let modelOptions: ProviderOption[] = []; let configurationIssue: string | null = null;
   try { selection = readModelSelection(config.settings as Record<string, unknown>); modelOptions = readModelOptions(config.models, stored.auth); }
   catch (error) { configurationIssue = errorMessage(error); }
   try { validateSystemPrompt(stored.systemPrompt); }
   catch (error) { configurationIssue ??= errorMessage(error); }
-  return { config: { extensions: config.extensions, ...selection, system_prompt: stored.systemPrompt ?? '' },
-    options: { model_options: modelOptions }, configuration_issue: configurationIssue, directories: piDirectories(context) };
+  return { config: { ...selection, system_prompt: stored.systemPrompt ?? '' },
+    options: { model_options: modelOptions }, configuration_issue: configurationIssue };
 }
 
 export function saveRuntimeConfig(_context: HarnessContext, input: unknown, stored: StoredConfiguration): StoredConfiguration {
   const previous = piSettings(stored.settings);
-  const { extensions, ...modelConfig } = runtimeSettings(input);
+  const modelConfig = runtimeSettings(input);
   const systemPrompt = validateSystemPrompt(modelConfig.system_prompt ?? stored.systemPrompt);
   const next = saveModelConfiguration(previous, stored.auth, modelConfig);
-  return { settings: { ...next.config, extensions: extensions ?? previous.extensions }, auth: next.auth, systemPrompt };
+  return { settings: next.config, auth: next.auth, systemPrompt };
 }

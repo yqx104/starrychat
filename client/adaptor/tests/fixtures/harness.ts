@@ -8,8 +8,8 @@ export function idleHarness(id = 'idle'): Harness {
   return {
     info: { id, label: `Idle ${id}` },
     prepare(context) { mkdirSync(join(context.root, `${id}-data`), { recursive: true, mode: 0o700 }); },
-    readConfig(context, stored) {
-      return { config: { ...(stored.settings as Record<string, unknown>) }, options: {}, directories: { cwd: context.cwd }, configuration_issue: null };
+    readConfig(_context, stored) {
+      return { config: { ...(stored.settings as Record<string, unknown>) }, options: {}, configuration_issue: null };
     },
     validateConfig() {},
     saveConfig(_context, input, stored) { return { ...stored, settings: input }; },
