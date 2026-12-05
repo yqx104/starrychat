@@ -140,85 +140,41 @@ export function PiConfigDialog({ agentId, onSaved, onClose }: ConfigDialogProps)
 
   return (
     <Modal titleId="runtime-title" title="Pi 运行配置" className="runtime-dialog">
-      <p>
-        {hotUpdate
-          ? '运行中可切换已有模型和思考强度；其他配置请停用后修改。'
-          : '保存此 Agent 的模型、认证和提示词，下次启用时生效。'}
-      </p>
+      {hotUpdate && <p>运行中可切换已有模型和思考强度；其他配置请停用后修改。</p>}
       <form onSubmit={save} autoComplete="off">
         <fieldset disabled={busy || !data} className="runtime-fields">
-          <div className="model-fields">
-            <div>
-              <label htmlFor="runtime-provider">Provider</label>
-              {hotUpdate ? (
-                <select
-                  id="runtime-provider"
-                  required
-                  autoFocus
-                  value={provider}
-                  onChange={(event) => changeProvider(event.target.value)}
-                >
-                  <option value="">请选择 Provider</option>
-                  {[...new Set(availableModels.map((option) => option.provider))].map((value) => (
-                    <option key={value} value={value}>
-                      {value}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <input
-                  id="runtime-provider"
-                  list="runtime-providers"
-                  required={hasFields}
-                  autoFocus
-                  value={provider}
-                  onChange={(event) => changeProvider(event.target.value)}
-                  placeholder="选择或输入服务标识"
-                />
-              )}
-              <datalist id="runtime-providers">
-                {data?.options.model_options.map((option) => (
-                  <option key={option.id} value={option.id} />
-                ))}
-              </datalist>
-            </div>
-            <div>
-              <label htmlFor="runtime-model">Model</label>
-              {hotUpdate ? (
-                <select
-                  id="runtime-model"
-                  required
-                  value={model}
-                  onChange={(event) => changeModel(event.target.value)}
-                >
-                  <option value="">请选择 Model</option>
-                  {availableModels
-                    .filter((option) => option.provider === provider)
-                    .map((option) => (
-                      <option key={option.id} value={option.id}>
-                        {option.name} ({option.id})
-                      </option>
-                    ))}
-                </select>
-              ) : (
-                <input
-                  id="runtime-model"
-                  list="runtime-models"
-                  required={hasFields}
-                  value={model}
-                  onChange={(event) => changeModel(event.target.value)}
-                  placeholder="准确的模型 ID"
-                />
-              )}
-              <datalist id="runtime-models">
-                {selectedProvider?.models.map((option) => (
-                  <option key={option.id} value={option.id}>
-                    {option.name}
-                  </option>
-                ))}
-              </datalist>
-            </div>
-          </div>
+          <label htmlFor="runtime-provider">Provider</label>
+          {hotUpdate ? (
+            <select
+              id="runtime-provider"
+              required
+              autoFocus
+              value={provider}
+              onChange={(event) => changeProvider(event.target.value)}
+            >
+              <option value="">请选择 Provider</option>
+              {[...new Set(availableModels.map((option) => option.provider))].map((value) => (
+                <option key={value} value={value}>
+                  {value}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <input
+              id="runtime-provider"
+              list="runtime-providers"
+              required={hasFields}
+              autoFocus
+              value={provider}
+              onChange={(event) => changeProvider(event.target.value)}
+              placeholder="选择或输入服务标识"
+            />
+          )}
+          <datalist id="runtime-providers">
+            {data?.options.model_options.map((option) => (
+              <option key={option.id} value={option.id} />
+            ))}
+          </datalist>
           <label htmlFor="runtime-base-url">接口地址（Base URL）</label>
           <input
             id="runtime-base-url"
@@ -232,9 +188,6 @@ export function PiConfigDialog({ agentId, onSaved, onClose }: ConfigDialogProps)
             }}
             placeholder="例如 https://api.example.com/v1"
           />
-          <small className="field-hint">
-            填写基础地址，不包含 /chat/completions 或 /responses。内置模型留空使用默认地址。
-          </small>
           <label htmlFor="runtime-api-key">
             API Key{' '}
             <span className="credential-status">
@@ -293,31 +246,60 @@ export function PiConfigDialog({ agentId, onSaved, onClose }: ConfigDialogProps)
               <option value={apiType}>{apiType}</option>
             )}
           </select>
-          <label htmlFor="runtime-thinking">思考强度</label>
-          <select
-            id="runtime-thinking"
-            value={thinkingLevel}
-            onChange={(event) => setThinkingLevel(event.target.value as ThinkingLevel)}
-          >
-            {['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].map((level) => (
-              <option key={level} value={level}>
-                {level}
-              </option>
-            ))}
-          </select>
-          <small className="field-hint">实际强度以所选模型支持的范围为准。</small>
-          <SystemPromptField
-            value={promptText}
-            disabled={hotUpdate}
-            onChange={setPromptText}
-            hint="必填，保存后替换提示词主体。项目指令、Skills 和工作目录仍会追加。UTF-8 上限 1 MiB。"
-          />
+          <div className="model-fields">
+            <div>
+              <label htmlFor="runtime-model">Model</label>
+              {hotUpdate ? (
+                <select
+                  id="runtime-model"
+                  required
+                  value={model}
+                  onChange={(event) => changeModel(event.target.value)}
+                >
+                  <option value="">请选择 Model</option>
+                  {availableModels
+                    .filter((option) => option.provider === provider)
+                    .map((option) => (
+                      <option key={option.id} value={option.id}>
+                        {option.name} ({option.id})
+                      </option>
+                    ))}
+                </select>
+              ) : (
+                <input
+                  id="runtime-model"
+                  list="runtime-models"
+                  required={hasFields}
+                  value={model}
+                  onChange={(event) => changeModel(event.target.value)}
+                  placeholder="准确的模型 ID"
+                />
+              )}
+              <datalist id="runtime-models">
+                {selectedProvider?.models.map((option) => (
+                  <option key={option.id} value={option.id}>
+                    {option.name}
+                  </option>
+                ))}
+              </datalist>
+            </div>
+            <div>
+              <label htmlFor="runtime-thinking">思考强度</label>
+              <select
+                id="runtime-thinking"
+                value={thinkingLevel}
+                onChange={(event) => setThinkingLevel(event.target.value as ThinkingLevel)}
+              >
+                {['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].map((level) => (
+                  <option key={level} value={level}>
+                    {level}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <SystemPromptField value={promptText} disabled={hotUpdate} onChange={setPromptText} />
         </fieldset>
-        <p className="field-hint">
-          {hotUpdate
-            ? '当前请求继续执行，后续模型请求使用新配置；实际思考强度以模型支持的范围为准。'
-            : '保存后检查本地配置。远端是否接受密钥和模型，以实际请求结果为准。'}
-        </p>
         {error && (
           <div role="alert" className="form-error">
             {error}

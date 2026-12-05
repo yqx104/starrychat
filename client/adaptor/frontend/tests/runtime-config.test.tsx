@@ -41,6 +41,20 @@ describe('runtime configuration', () => {
     expect(screen.getByLabelText(/^API Key/)).toHaveProperty('value', '');
     expect(screen.queryByRole('option', { name: 'Pi 默认' })).toBeNull();
     expect(screen.queryByText('目录与扩展')).toBeNull();
+    const fields = [
+      screen.getByLabelText('Provider'),
+      screen.getByLabelText('接口地址（Base URL）'),
+      screen.getByLabelText(/^API Key/),
+      screen.getByLabelText('接口类型'),
+      screen.getByLabelText('Model'),
+      screen.getByLabelText('思考强度'),
+      screen.getByLabelText('系统提示词'),
+    ];
+    for (let i = 0; i < fields.length - 1; i++) {
+      expect(fields[i].compareDocumentPosition(fields[i + 1])).toBe(
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+    }
     await user.clear(screen.getByLabelText('系统提示词'));
     await user.type(screen.getByLabelText('系统提示词'), '保持原有系统提示词行为');
     await user.selectOptions(screen.getByLabelText('思考强度'), 'high');

@@ -12,7 +12,7 @@ export function systemPromptError(text: string) {
 export function SystemPromptField({
   value,
   disabled,
-  hint = '必填，UTF-8 上限 1 MiB。',
+  hint,
   onChange,
 }: {
   value: string;
@@ -32,7 +32,7 @@ export function SystemPromptField({
         onChange={(event) => onChange(event.target.value)}
         placeholder="填写这个 Agent 的身份、职责和行为要求"
       />
-      <small className="field-hint">{hint}</small>
+      {hint && <small className="field-hint">{hint}</small>}
     </>
   );
 }
