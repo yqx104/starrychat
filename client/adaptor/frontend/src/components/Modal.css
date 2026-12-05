@@ -1,51 +1,91 @@
 .overlay {
   position: fixed;
   inset: 0;
-  background: #22345055;
+  z-index: 40;
+  background: rgba(15, 23, 42, 0.36);
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 20px;
-  backdrop-filter: blur(3px);
+  backdrop-filter: blur(2px);
 }
+
 .dialog {
-  width: 400px;
+  width: 420px;
   max-width: 100%;
-  background: white;
-  border-radius: 16px;
-  padding: 30px;
-  box-shadow: 0 24px 80px #182e4926;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 24px;
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.14);
 }
+
 .dialog h2 {
-  font-size: 20px;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: 16px;
 }
+
 .dialog p {
-  font-size: 12px;
-  color: #8897aa;
-  margin: 10px 0 26px;
+  font-size: 13px;
+  color: var(--text-secondary);
+  line-height: 1.6;
+  margin: 0 0 16px;
 }
+
 .dialog label {
   display: block;
   font-size: 12px;
-  margin: 16px 0 8px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  margin: 14px 0 6px;
 }
-.dialog input {
+
+.dialog label:first-child {
+  margin-top: 0;
+}
+
+.dialog input,
+.dialog select,
+.dialog textarea {
   width: 100%;
-  border: 1px solid #dce3ed;
-  border-radius: 8px;
-  padding: 11px 12px;
-  color: #25354b;
-  background: #fcfdff;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  padding: 9px 11px;
+  color: var(--text-primary);
+  background: var(--bg-surface);
+  font-size: 13px;
+  transition: border-color 0.15s ease;
 }
+
+.dialog input:focus,
+.dialog select:focus,
+.dialog textarea:focus {
+  border-color: #94a3b8;
+}
+
+.dialog textarea {
+  resize: vertical;
+  line-height: 1.55;
+}
+
 .dialog-actions {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
-  margin-top: 26px;
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
 }
+
 .form-error {
   font-size: 12px;
-  color: #bb594b;
-  line-height: 1.6;
-  margin-top: 16px;
+  color: var(--danger-text);
+  background: var(--danger-bg);
+  border: 1px solid var(--danger-border);
+  border-radius: var(--radius-md);
+  padding: 8px 11px;
+  line-height: 1.5;
+  margin-top: 14px;
 }

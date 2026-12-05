@@ -45,7 +45,6 @@ export function AgentConnectDialog({
       title={target === 'new' ? '接入 Agent 账号' : '重新认证'}
       className="connect-dialog"
     >
-      <p>使用已在 IM 创建的 Agent 账号。</p>
       <form onSubmit={submit}>
         <label htmlFor="username">用户名</label>
         <input
@@ -81,7 +80,6 @@ export function AgentConnectDialog({
                 </option>
               ))}
             </select>
-            <small className="field-hint">接入后不能更换运行器。</small>
           </>
         )}
         {formError && (

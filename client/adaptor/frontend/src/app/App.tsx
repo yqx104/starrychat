@@ -9,6 +9,8 @@ import { InboxPanel } from '../features/inbox/InboxPanel';
 import { useInbox } from '../features/inbox/useInbox';
 import { RuntimePanel } from '../features/runtime/RuntimePanel';
 
+type WorkspaceTab = 'session' | 'inbox';
+
 export function App() {
   const {
     config,
@@ -25,79 +27,121 @@ export function App() {
   } = useAgents();
   const inbox = useInbox(selected, setError);
   const [form, setForm] = useState<'new' | Agent | null>(null);
+  const [tab, setTab] = useState<WorkspaceTab>('session');
   const active = agents.find((agent) => agent.agent_id === selected);
+  const activeHarnessLabel = active ? harnessLabel(harnesses, active.harness) : '';
+  const onlineCount = agents.filter((agent) => agent.connection_state === 'online').length;
+
   return (
-    <div className="app">
-      <header className="topbar">
-        <div className="brand">
-          <span className="brand-mark">✦</span>
-          <div>
-            <strong>StarryChat</strong>
-            <small>本机 Adaptor</small>
+    <div className="app-shell">
+      <AgentList
+        agents={agents}
+        selected={selected}
+        loading={loading}
+        config={config}
+        harnesses={harnesses}
+        onConnect={() => setForm('new')}
+        onSelect={(id) => {
+          setSelected(id);
+          inbox.reset();
+        }}
+      />
+
+      <div className="workspace">
+        {active ? (
+          <AgentHeader
+            agent={active}
+            busy={busy}
+            onReauthenticate={() => setForm(active)}
+            onToggle={() => void toggle(active)}
+          />
+        ) : (
+          <header className="topbar">
+            <div className="topbar-title">
+              <h1>工作台</h1>
+            </div>
+            <div className="topbar-actions">
+              <span className={`status-pill ${onlineCount > 0 ? 'online' : ''}`}>
+                <span className="pill-dot" aria-hidden="true" />
+                {onlineCount} / {agents.length} 已连接
+              </span>
+            </div>
+          </header>
+        )}
+
+        {error && (
+          <div role="alert" className="error-banner">
+            {error}
           </div>
-        </div>
-        <span className="summary">
-          {agents.filter((agent) => agent.connection_state === 'online').length} / {agents.length}{' '}
-          个 Agent 已连接
-        </span>
-      </header>
-      {error && (
-        <div role="alert" className="error-banner">
-          {error}
-        </div>
-      )}
-      <div className="layout">
-        <AgentList
-          agents={agents}
-          selected={selected}
-          loading={loading}
-          config={config}
-          harnesses={harnesses}
-          onConnect={() => setForm('new')}
-          onSelect={(id) => {
-            setSelected(id);
-            inbox.reset();
-          }}
-        />
-        <main>
+        )}
+
+        <main className="content">
           {!active ? (
             <div className="empty">
-              <span className="empty-icon">✦</span>
-              <h1>让 Agent 与消息连接</h1>
-              <p>
-                接入账号后，后台会持续连接 Trigger，
-                <br />
-                将收到的消息保存在这台电脑上。
-              </p>
+              <span className="empty-icon" aria-hidden="true">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+                  <path
+                    d="M12 3L14.6 9.4L21 12L14.6 14.6L12 21L9.4 14.6L3 12L9.4 9.4L12 3Z"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </span>
+              <h1>尚未接入 Agent</h1>
               <button className="primary" onClick={() => setForm('new')}>
                 接入 Agent 账号
               </button>
             </div>
           ) : (
             <>
-              <AgentHeader
-                agent={active}
-                busy={busy}
-                onReauthenticate={() => setForm(active)}
-                onToggle={() => void toggle(active)}
-              />
-              <RuntimePanel
-                key={active.agent_id}
-                agent={active}
-                harnessLabel={harnessLabel(harnesses, active.harness)}
-                messages={inbox.messages}
-              />
-              <InboxPanel
-                messages={inbox.messages}
-                before={inbox.before}
-                hasMore={inbox.hasMore}
-                onLatest={inbox.reset}
-                onOlder={inbox.older}
-              />
+              {active.last_error && <div className="notice">{active.last_error}</div>}
+
+              <div className="segmented-tabs" role="tablist" aria-label="视图切换">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === 'session'}
+                  className={`segmented-tab ${tab === 'session' ? 'active' : ''}`}
+                  onClick={() => setTab('session')}
+                >
+                  主会话与执行
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === 'inbox'}
+                  className={`segmented-tab ${tab === 'inbox' ? 'active' : ''}`}
+                  onClick={() => setTab('inbox')}
+                >
+                  收件箱
+                  {inbox.messages.length > 0 && (
+                    <span className="tab-count">{inbox.messages.length}</span>
+                  )}
+                </button>
+              </div>
+
+              {tab === 'session' ? (
+                <RuntimePanel
+                  key={active.agent_id}
+                  agent={active}
+                  harnessLabel={activeHarnessLabel}
+                  messages={inbox.messages}
+                />
+              ) : (
+                <InboxPanel
+                  messages={inbox.messages}
+                  before={inbox.before}
+                  hasMore={inbox.hasMore}
+                  onLatest={inbox.reset}
+                  onOlder={inbox.older}
+                />
+              )}
             </>
           )}
         </main>
       </div>
+
       {form && (
         <AgentConnectDialog
           key={form === 'new' ? 'new' : form.agent_id}

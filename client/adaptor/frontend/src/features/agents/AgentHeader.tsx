@@ -13,25 +13,23 @@ export function AgentHeader({
   onToggle: () => void;
 }) {
   return (
-    <>
-      <div className="agent-header">
-        <div>
-          <div className="title-line">
-            <h1>{agent.name}</h1>
-            <span className={`badge ${agent.connection_state}`}>
-              Trigger · {connectionLabels[agent.connection_state] ?? agent.connection_state}
-            </span>
-          </div>
-          <p className="identity">{agent.agent_id}</p>
-        </div>
-        <div className="actions">
-          <button onClick={onReauthenticate}>重新认证</button>
-          <button disabled={busy} onClick={onToggle}>
-            {agent.enabled ? '停用 Agent' : '启用 Agent'}
-          </button>
-        </div>
+    <header className="topbar">
+      <div className="topbar-title">
+        <h1>{agent.name}</h1>
+        <span className="topbar-meta">@{agent.username}</span>
       </div>
-      {agent.last_error && <div className="notice">{agent.last_error}</div>}
-    </>
+      <div className="topbar-actions">
+        <span className={`status-pill ${agent.connection_state}`}>
+          <span className="pill-dot" aria-hidden="true" />
+          Trigger · {connectionLabels[agent.connection_state] ?? agent.connection_state}
+        </span>
+        <button className="small" onClick={onReauthenticate}>
+          重新认证
+        </button>
+        <button className="small" disabled={busy} onClick={onToggle}>
+          {agent.enabled ? '停用 Agent' : '启用 Agent'}
+        </button>
+      </div>
+    </header>
   );
 }

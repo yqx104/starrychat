@@ -14,6 +14,7 @@ const sessionLabels: Record<string, string> = {
   disabled: '已停用',
   error: '运行异常',
 };
+
 // Harness-neutral phases from the adaptor contract.
 const phases: Record<string, string> = {
   turn_start: '开始执行',
@@ -64,27 +65,17 @@ export function RuntimePanel({
   } = useRuntime(agent.agent_id);
 
   const issues = messages.filter((item) => ['rejected', 'needs_recovery'].includes(item.state));
-  const needsConfig = (view?.status ?? agent.session_status) === 'unconfigured';
-  const running = ['idle', 'busy', 'compacting'].includes(view?.status ?? agent.session_status);
+  const status = view?.status ?? agent.session_status;
+  const needsConfig = status === 'unconfigured';
+  const running = ['idle', 'busy', 'compacting'].includes(status);
+
   return (
-    <section className="runtime-panel" aria-label={`${harnessLabel} 主会话`}>
-      <div className="runtime-heading">
-        <div>
-          <h2>
-            {harnessLabel} 主会话{' '}
-            <span className={`badge ${view?.status === 'error' ? 'conflict' : ''}`}>
-              {sessionLabels[view?.status ?? agent.session_status] ?? '读取中'}
-            </span>
-          </h2>
-          <p>
-            {view?.model
-              ? `${view.model.provider} / ${view.model.id}`
-              : '模型与认证仅使用此 Agent 的私有配置'}{' '}
-            {view?.thinking_level && `· 思考 ${view.thinking_level} `}· 队列 {view?.pending ?? 0}
-          </p>
-        </div>
+    <section className="runtime-section" aria-label={`${harnessLabel} 主会话`}>
+      <div className="page-title-row">
+        <h2>{harnessLabel} 主会话</h2>
         <div className="actions">
           <button
+            className="primary"
             disabled={busy || (!!view?.session && agent.enabled && !needsConfig && !running)}
             onClick={() => {
               setError('');
@@ -101,96 +92,126 @@ export function RuntimePanel({
           </button>
         </div>
       </div>
-      {view?.session && (
-        <div className="session-reference">
-          <span>主会话 {view.session.session_id}</span>
-          <code>{view.session.cwd}</code>
-          <code>{view.session.history ?? '首次输入持久化后生成会话历史'}</code>
-        </div>
-      )}
-      {needsConfig && (
-        <p className="runtime-hint">
-          配置完成前消息保留在收件箱，暂不执行。打开运行配置完成必填项，然后保存检查。
-        </p>
-      )}
-      {agent.enabled && view?.session && !needsConfig && (
-        <p className="runtime-hint">
-          {running
-            ? '部分配置可在运行中修改；其他配置请先停用 Agent。'
-            : '修改运行配置前请先停用 Agent；重新启用会恢复当前会话。'}
-        </p>
-      )}
+
       {(error || view?.last_error) && (
         <div role="alert" className="notice">
           {error || view?.last_error}
         </div>
       )}
+
       {view?.blocked && (
-        <div className="notice">
-          输入派发已暂停。请先停用 Agent，核对会话历史后处理拒绝或待恢复记录，再重新启用。
-        </div>
+        <div className="notice warning">派发已暂停，请停用 Agent 并处理待恢复输入。</div>
       )}
-      {issues.length > 0 && (
-        <div className="recovery-list">
-          {issues.map((item) => (
-            <div key={item.id} className="recovery-item">
-              <p>
-                输入 #{item.id} · {item.message.content.slice(0, 100)}
-              </p>
-              <small>{item.last_error}</small>
-              <div className="actions">
-                <button
-                  disabled={busy || agent.enabled || view?.status === 'stopping'}
-                  onClick={() => {
-                    setError('');
-                    setRecovery({ item, action: 'retry' });
-                  }}
-                >
-                  确认重试
-                </button>
-                <button
-                  disabled={busy || agent.enabled || view?.status === 'stopping'}
-                  onClick={() => {
-                    setError('');
-                    setRecovery({ item, action: 'accepted' });
-                  }}
-                >
-                  核对后标记已接收
-                </button>
+
+      <div className="surface-card runtime-card">
+        <div className="card-section">
+          <div className="card-header">
+            <div className="card-title-group">
+              <h3>运行状态</h3>
+              <span className={`status-pill ${status}`}>
+                <span className="pill-dot" aria-hidden="true" />
+                {sessionLabels[status] ?? '读取中'}
+              </span>
+            </div>
+            <div className="runtime-metrics">
+              <span>
+                {view?.model ? `${view.model.provider} / ${view.model.id}` : '未配置模型'}
+              </span>
+              {view?.thinking_level && <span>思考 {view.thinking_level}</span>}
+              <span>队列 {view?.pending ?? 0}</span>
+            </div>
+          </div>
+
+          {issues.length > 0 && (
+            <div className="nested-list recovery-list">
+              {issues.map((item) => (
+                <div key={item.id} className="nested-row recovery-row">
+                  <div className="recovery-main">
+                    <div className="recovery-title">
+                      <strong>输入 #{item.id}</strong>
+                      <span>{item.message.content.slice(0, 100)}</span>
+                    </div>
+                    {item.last_error && <div className="recovery-error">{item.last_error}</div>}
+                  </div>
+                  <div className="actions">
+                    <button
+                      disabled={busy || agent.enabled || view?.status === 'stopping'}
+                      onClick={() => {
+                        setError('');
+                        setRecovery({ item, action: 'retry' });
+                      }}
+                    >
+                      确认重试
+                    </button>
+                    <button
+                      disabled={busy || agent.enabled || view?.status === 'stopping'}
+                      onClick={() => {
+                        setError('');
+                        setRecovery({ item, action: 'accepted' });
+                      }}
+                    >
+                      核对后标记已接收
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {view?.session && (
+            <div className="nested-list session-specs">
+              <div className="nested-row spec-row">
+                <span className="spec-key">会话</span>
+                <code className="spec-val">主会话 {view.session.session_id}</code>
+              </div>
+              <div className="nested-row spec-row">
+                <span className="spec-key">工作目录</span>
+                <code className="spec-val">{view.session.cwd}</code>
+              </div>
+              <div className="nested-row spec-row">
+                <span className="spec-key">会话历史</span>
+                <code className="spec-val">{view.session.history ?? '尚未生成'}</code>
               </div>
             </div>
-          ))}
-        </div>
-      )}
-      <details className="execution" open>
-        <summary>
-          执行过程 <span>最近 300 条事件，后端重启后清空</span>
-        </summary>
-        {truncated && <p className="runtime-hint">部分较早事件已超出缓存范围。</p>}
-        <div className="execution-events" aria-live="polite">
-          {events.length === 0 ? (
-            <p className="runtime-hint">等待执行事件。收到输入的回执不代表任务完成。</p>
-          ) : (
-            grouped(events).map((event) => (
-              <div key={event.id} className={`execution-event ${event.type}`}>
-                {event.type === 'text' ? (
-                  <pre>{event.text}</pre>
-                ) : (
-                  <>
-                    <small>{new Date(event.at).toLocaleTimeString('zh-CN')}</small>{' '}
-                    {event.type === 'tool'
-                      ? `${event.tool} · ${phases[event.phase ?? ''] ?? event.phase}`
-                      : event.type === 'queue'
-                        ? `待消费输入：${event.pending}`
-                        : (phases[event.phase ?? ''] ?? '')}
-                    {event.text && <span> {event.text}</span>}
-                  </>
-                )}
-              </div>
-            ))
           )}
         </div>
-      </details>
+
+        <div className="card-section execution-section">
+          <div className="card-header">
+            <h3>执行过程</h3>
+            {truncated && <span className="truncated-note">部分较早事件已超出缓存范围。</span>}
+          </div>
+
+          <div className="execution-box" aria-live="polite">
+            {events.length === 0 ? (
+              <div className="empty-state">暂无执行记录</div>
+            ) : (
+              grouped(events).map((event) => (
+                <div key={event.id} className={`execution-event ${event.type}`}>
+                  {event.type === 'text' ? (
+                    <pre>{event.text}</pre>
+                  ) : (
+                    <>
+                      <time>
+                        {new Date(event.at).toLocaleTimeString('zh-CN', { hour12: false })}
+                      </time>
+                      <span className="event-label">
+                        {event.type === 'tool'
+                          ? `${event.tool} · ${phases[event.phase ?? ''] ?? event.phase}`
+                          : event.type === 'queue'
+                            ? `待消费输入：${event.pending}`
+                            : (phases[event.phase ?? ''] ?? '')}
+                      </span>
+                      {event.text && <span className="event-detail">{event.text}</span>}
+                    </>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      </div>
+
       {recovery && (
         <Modal
           titleId="recovery-title"
@@ -199,10 +220,10 @@ export function RuntimePanel({
         >
           <p>
             {recovery.action === 'retry'
-              ? '请先核对会话历史和工具执行结果。重新投递可能重复执行已发生的操作。'
-              : '请确认已核对原输入及会话历史。标记已接收将允许继续派发，不代表任务完成。'}
+              ? '重新投递可能重复执行已发生的操作，请先核对会话历史。'
+              : '标记已接收将恢复后续派发，请确认已核对原输入。'}
           </p>
-          <div className="message-content">{recovery.item.message.content}</div>
+          <div className="recovery-preview">{recovery.item.message.content}</div>
           {error && (
             <div role="alert" className="form-error">
               {error}
@@ -222,6 +243,7 @@ export function RuntimePanel({
           </div>
         </Modal>
       )}
+
       {editing && (
         <HarnessConfigDialog
           key={agent.agent_id}

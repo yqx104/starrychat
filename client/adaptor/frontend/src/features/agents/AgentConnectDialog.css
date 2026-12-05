@@ -1,13 +1,3 @@
-.connect-dialog select {
-  width: 100%;
-  border: 1px solid #dce3ed;
-  border-radius: 8px;
-  padding: 11px 12px;
-  color: #25354b;
-  background: #fcfdff;
-  font: inherit;
-}
-.connect-dialog select:focus-visible {
-  outline: 3px solid #a7c7ff;
-  outline-offset: 2px;
+.connect-dialog {
+  width: 400px;
 }

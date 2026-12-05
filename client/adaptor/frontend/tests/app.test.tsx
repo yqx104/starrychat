@@ -90,6 +90,8 @@ describe('adaptor workspace', () => {
     });
     const user = userEvent.setup();
     render(<App />);
+    await screen.findByRole('heading', { name: 'Mia' });
+    await user.click(screen.getByRole('tab', { name: /收件箱/ }));
     await screen.findByText('最新消息内容');
     await user.click(screen.getByRole('button', { name: '更早的消息 →' }));
     await screen.findByText('历史消息内容');
@@ -120,6 +122,7 @@ describe('adaptor workspace', () => {
     const user = userEvent.setup();
     const view = render(<App />);
     await waitFor(() => expect(finish).toBeTypeOf('function'));
+    await user.click(screen.getByRole('tab', { name: /收件箱/ }));
     await user.click(screen.getByRole('button', { name: /Nova.*@nova/ }));
     await screen.findByText('当前 Agent 消息');
     expect(oldSignal?.aborted).toBe(true);
