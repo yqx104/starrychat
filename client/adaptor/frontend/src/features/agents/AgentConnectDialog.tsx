@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { connectAgent, reauthenticateAgent } from '../../api/agents';
 import type { Agent, HarnessInfo } from '../../api/types';
 import { Modal } from '../../components/Modal';
+import { PasswordInput } from '../../components/PasswordInput';
 
 export function AgentConnectDialog({
   target,
@@ -21,6 +22,13 @@ export function AgentConnectDialog({
   const [choice, setChoice] = useState('');
   // The first registered harness is preselected, including when the list arrives after opening.
   const harness = choice || harnesses[0]?.id || '';
+
+  function handleClose() {
+    if (saving) return;
+    setPassword('');
+    onClose();
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     setSaving(true);
@@ -44,6 +52,8 @@ export function AgentConnectDialog({
       titleId="form-title"
       title={target === 'new' ? '接入 Agent 账号' : '重新认证'}
       className="connect-dialog"
+      onClose={handleClose}
+      closeDisabled={saving}
     >
       <form onSubmit={submit}>
         <label htmlFor="username">用户名</label>
@@ -56,12 +66,11 @@ export function AgentConnectDialog({
           required
         />
         <label htmlFor="password">密码</label>
-        <input
+        <PasswordInput
           id="password"
-          type="password"
           autoComplete="current-password"
           value={password}
-          onChange={(event) => setPassword(event.target.value)}
+          onChange={setPassword}
           required
         />
         {target === 'new' && (
@@ -88,17 +97,14 @@ export function AgentConnectDialog({
           </div>
         )}
         <div className="dialog-actions">
-          <button
-            type="button"
-            disabled={saving}
-            onClick={() => {
-              setPassword('');
-              onClose();
-            }}
-          >
+          <button type="button" disabled={saving} onClick={handleClose}>
             取消
           </button>
-          <button className="primary" disabled={saving || (target === 'new' && !harness)}>
+          <button
+            type="submit"
+            className="primary"
+            disabled={saving || (target === 'new' && !harness)}
+          >
             {saving ? '正在验证…' : '验证并接入'}
           </button>
         </div>

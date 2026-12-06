@@ -14,6 +14,7 @@ export function CredentialsPanel() {
   const [protocols, setProtocols] = useState<ProtocolOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [feedback, setFeedback] = useState('');
   const [dialog, setDialog] = useState<'new' | ProviderCredential | null>(null);
   const [deleting, setDeleting] = useState<ProviderCredential | null>(null);
   const [busyDelete, setBusyDelete] = useState(false);
@@ -40,15 +41,23 @@ export function CredentialsPanel() {
     return () => controller.abort();
   }, [reload]);
 
+  useEffect(() => {
+    if (!feedback) return;
+    const timer = setTimeout(() => setFeedback(''), 3000);
+    return () => clearTimeout(timer);
+  }, [feedback]);
+
   const protocolLabel = (id: string) => protocols.find((item) => item.id === id)?.label ?? id;
 
   async function confirmDelete() {
     if (!deleting) return;
+    const targetId = deleting.provider_id;
     setBusyDelete(true);
     setError('');
     try {
-      await deleteProvider(deleting.provider_id);
+      await deleteProvider(targetId);
       setDeleting(null);
+      setFeedback(`已删除凭据「${targetId}」`);
       await reload();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '删除凭据失败');
@@ -76,6 +85,12 @@ export function CredentialsPanel() {
       {error && (
         <div role="alert" className="error-banner">
           {error}
+        </div>
+      )}
+
+      {feedback && (
+        <div role="status" className="feedback-banner">
+          {feedback}
         </div>
       )}
 
@@ -175,11 +190,16 @@ export function CredentialsPanel() {
         <ProviderDialog
           key={dialog === 'new' ? 'new' : dialog.provider_id}
           target={dialog}
+          existingIds={providers.map((item) => item.provider_id)}
           builtinProviders={builtinProviders}
           protocols={protocols}
           onClose={() => setDialog(null)}
-          onSaved={() => {
+          onSaved={(saved) => {
+            const wasNew = dialog === 'new';
             setDialog(null);
+            setFeedback(
+              wasNew ? `已注册凭据「${saved.provider_id}」` : `已保存凭据「${saved.provider_id}」`,
+            );
             void reload();
           }}
         />
@@ -190,6 +210,8 @@ export function CredentialsPanel() {
           titleId="delete-provider-title"
           title={`删除凭据 · ${deleting.provider_id}`}
           className="provider-dialog"
+          onClose={() => setDeleting(null)}
+          closeDisabled={busyDelete}
         >
           <p>确认删除 Provider「{deleting.provider_id}」的接口配置与凭据吗？删除后不可恢复。</p>
           <div className="dialog-actions">

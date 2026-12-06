@@ -25,11 +25,44 @@
   scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
 }
 
-.dialog h2 {
+.dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.dialog-header h2 {
   font-size: var(--text-heading);
   font-weight: 600;
   color: var(--text-primary);
-  margin-bottom: 14px;
+  margin: 0;
+}
+
+.dialog-close {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.dialog-close:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: transparent;
+  color: var(--text-primary);
+}
+
+.dialog-close svg {
+  width: 15px;
+  height: 15px;
 }
 
 .dialog p {
@@ -66,8 +99,12 @@
     background-color var(--duration-fast) var(--ease);
 }
 
+.dialog select {
+  cursor: pointer;
+}
+
 .dialog select option {
-  background: #141417;
+  background: #18181d;
   color: var(--text-primary);
 }
 
@@ -81,7 +118,7 @@
 .dialog select:focus,
 .dialog textarea:focus {
   border-color: rgba(255, 255, 255, 0.3);
-  background: rgba(255, 255, 255, 0.05);
+  background-color: rgba(255, 255, 255, 0.05);
   outline: none;
 }
 

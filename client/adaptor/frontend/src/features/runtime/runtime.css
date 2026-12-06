@@ -242,6 +242,6 @@
 .runtime-dialog select:disabled,
 .runtime-dialog input:disabled,
 .runtime-dialog textarea:disabled {
-  background: rgba(255, 255, 255, 0.02);
+  background-color: rgba(255, 255, 255, 0.02);
   color: var(--text-muted);
 }

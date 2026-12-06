@@ -161,6 +161,7 @@ export function App() {
                       agent={active}
                       harnessLabel={activeHarnessLabel}
                       messages={inbox.messages}
+                      onOpenCredentials={() => setSection('credentials')}
                     />
                   ) : (
                     <InboxPanel

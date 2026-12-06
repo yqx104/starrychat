@@ -14,7 +14,12 @@ export function HarnessConfigDialog({
   const Dialog = dialogs[harness];
   if (Dialog) return <Dialog {...props} />;
   return (
-    <Modal titleId="runtime-title" title={`${label} 运行配置`} className="runtime-dialog">
+    <Modal
+      titleId="runtime-title"
+      title={`${label} 运行配置`}
+      className="runtime-dialog"
+      onClose={props.onClose}
+    >
       <p>当前页面尚未提供此运行器的配置界面。</p>
       <div className="dialog-actions">
         <button type="button" onClick={props.onClose}>

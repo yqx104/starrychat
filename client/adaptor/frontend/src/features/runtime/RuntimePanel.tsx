@@ -43,10 +43,12 @@ export function RuntimePanel({
   agent,
   harnessLabel = agent.harness,
   messages,
+  onOpenCredentials,
 }: {
   agent: Agent;
   harnessLabel?: string;
   messages: InboxItem[];
+  onOpenCredentials?: () => void;
 }) {
   const {
     view,
@@ -62,7 +64,7 @@ export function RuntimePanel({
     setRecovery,
     abort,
     recover,
-  } = useRuntime(agent.agent_id);
+  } = useRuntime(agent.agent_id, agent.enabled);
 
   const issues = messages.filter((item) => ['rejected', 'needs_recovery'].includes(item.state));
   const status = view?.status ?? agent.session_status;
@@ -218,6 +220,8 @@ export function RuntimePanel({
           titleId="recovery-title"
           title={`核对输入 #${recovery.item.id}`}
           className="runtime-dialog"
+          onClose={() => setRecovery(null)}
+          closeDisabled={busy}
         >
           <p>
             {recovery.action === 'retry'
@@ -256,6 +260,7 @@ export function RuntimePanel({
           harness={view?.session.harness ?? agent.harness}
           label={harnessLabel}
           agentId={agent.agent_id}
+          onOpenCredentials={onOpenCredentials}
           onClose={() => setEditing(false)}
           onSaved={(state) => {
             setView(state);

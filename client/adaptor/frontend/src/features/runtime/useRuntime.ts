@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { abortSession, getMainSession, getSessionEvents, resolveInput } from '../../api/runtime';
 import type { ExecutionEvent, InboxItem, MainSession, RecoveryAction } from '../../api/types';
 
-export function useRuntime(agentId: string) {
+export function useRuntime(agentId: string, enabled?: boolean) {
   const [view, setView] = useState<MainSession>();
   const [events, setEvents] = useState<ExecutionEvent[]>([]);
   const [truncated, setTruncated] = useState(false);
@@ -55,6 +55,19 @@ export function useRuntime(agentId: string) {
       clearTimeout(timer);
     };
   }, [agentId]);
+
+  const prevEnabled = useRef(enabled);
+  useEffect(() => {
+    if (prevEnabled.current === enabled) return;
+    prevEnabled.current = enabled;
+    const controller = new AbortController();
+    void getMainSession(agentId, controller.signal)
+      .then((state) => {
+        if (!controller.signal.aborted) setView(state);
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [agentId, enabled]);
 
   async function abort() {
     if (!view?.session) return;

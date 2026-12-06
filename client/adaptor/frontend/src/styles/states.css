@@ -76,6 +76,14 @@
   color: var(--warning-text);
 }
 
+.notice-inline-action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
 .pagination {
   display: flex;
   justify-content: flex-end;

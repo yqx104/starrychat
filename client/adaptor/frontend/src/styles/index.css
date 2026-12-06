@@ -9,4 +9,5 @@
 @import "../features/inbox/InboxPanel.css";
 @import "./states.css";
 @import "../components/Modal.css";
+@import "../components/Combobox.css";
 @import "./responsive.css";

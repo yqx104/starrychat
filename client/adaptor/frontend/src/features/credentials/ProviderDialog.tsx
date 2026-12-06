@@ -1,7 +1,11 @@
-import { useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import { createProvider, updateProvider } from '../../api/providers';
 import type { BuiltinProviderSummary, ProtocolOption, ProviderCredential } from '../../api/types';
+import { Combobox, type ComboboxOption } from '../../components/Combobox';
 import { Modal } from '../../components/Modal';
+import { PasswordInput } from '../../components/PasswordInput';
+
+type ProviderMode = 'builtin' | 'custom';
 
 function parseModelLines(text: string): string[] {
   const seen = new Set<string>();
@@ -17,18 +21,23 @@ function parseModelLines(text: string): string[] {
 
 export function ProviderDialog({
   target,
+  existingIds = [],
   builtinProviders,
   protocols,
   onSaved,
   onClose,
 }: {
   target: 'new' | ProviderCredential;
+  existingIds?: string[];
   builtinProviders: BuiltinProviderSummary[];
   protocols: ProtocolOption[];
   onSaved: (provider: ProviderCredential) => void;
   onClose: () => void;
 }) {
   const editing = target !== 'new';
+  const [mode, setMode] = useState<ProviderMode>(
+    editing ? (target.builtin ? 'builtin' : 'custom') : 'builtin',
+  );
   const [providerId, setProviderId] = useState(editing ? target.provider_id : '');
   const [baseUrl, setBaseUrl] = useState(editing ? target.base_url : '');
   const [apiType, setApiType] = useState(editing ? target.api : '');
@@ -36,15 +45,49 @@ export function ProviderDialog({
   const [modelsText, setModelsText] = useState(
     editing ? target.models.map((item) => item.id).join('\n') : '',
   );
+  const [showAdvanced, setShowAdvanced] = useState(
+    editing ? !!(target.base_url || target.api || target.models.length > 0) : false,
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
   const trimmedId = providerId.trim();
-  const builtin = builtinProviders.find((item) => item.id === trimmedId);
-  const isBuiltin = !!builtin || (editing && target.builtin);
+  const matchedBuiltin = builtinProviders.find((item) => item.id === trimmedId);
+  const isBuiltinMode = editing ? target.builtin : mode === 'builtin';
+
+  const builtinOptions = useMemo<ComboboxOption[]>(() => {
+    const existing = new Set(existingIds);
+    return builtinProviders.map((item) => ({
+      value: item.id,
+      meta: item.base_url || (item.models.length > 0 ? `${item.models.length} 个内置模型` : ''),
+      disabled: !editing && existing.has(item.id),
+      note: !editing && existing.has(item.id) ? '已注册' : undefined,
+    }));
+  }, [builtinProviders, editing, existingIds]);
+
+  function switchMode(next: ProviderMode) {
+    if (next === mode) return;
+    setMode(next);
+    setProviderId('');
+    setBaseUrl('');
+    setApiType('');
+    setModelsText('');
+    setShowAdvanced(false);
+    setError('');
+  }
+
+  function handleClose() {
+    if (busy) return;
+    setApiKey('');
+    onClose();
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (!editing && isBuiltinMode && !matchedBuiltin) {
+      setError('请从内置 Provider 列表中选择，或切换到「自定义 Provider」');
+      return;
+    }
     setBusy(true);
     setError('');
     try {
@@ -77,58 +120,110 @@ export function ProviderDialog({
       titleId="provider-dialog-title"
       title={editing ? `编辑凭据 · ${target.provider_id}` : '新增 Provider 凭据'}
       className="provider-dialog"
+      onClose={handleClose}
+      closeDisabled={busy}
     >
+      {!editing && (
+        <div className="mode-switch" role="tablist" aria-label="Provider 类型">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'builtin'}
+            className={`mode-switch-item ${mode === 'builtin' ? 'is-active' : ''}`}
+            disabled={busy}
+            onClick={() => switchMode('builtin')}
+          >
+            内置 Provider
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'custom'}
+            className={`mode-switch-item ${mode === 'custom' ? 'is-active' : ''}`}
+            disabled={busy}
+            onClick={() => switchMode('custom')}
+          >
+            自定义 Provider
+          </button>
+        </div>
+      )}
+
       <form onSubmit={submit} autoComplete="off">
         <label htmlFor="provider-id">Provider</label>
-        <input
-          id="provider-id"
-          list="builtin-provider-list"
-          autoFocus={!editing}
-          disabled={editing || busy}
-          required
-          value={providerId}
-          onChange={(event) => setProviderId(event.target.value)}
-          placeholder="选择内置 Provider 或输入自定义标识，例如 openai、deepseek"
-        />
-        <datalist id="builtin-provider-list">
-          {builtinProviders.map((item) => (
-            <option key={item.id} value={item.id} />
-          ))}
-        </datalist>
-        <small className="field-hint">
-          {trimmedId
-            ? isBuiltin
-              ? '内置 Provider：接口地址和接口类型可留空走默认值，也可填写用于反代覆盖。'
-              : '自定义 Provider：需要填写接口地址和接口类型。'
-            : '内置 Provider 如 openai、anthropic、google 无需手填协议；自定义中转请填写完整地址与协议。'}
-        </small>
+        {editing ? (
+          <input id="provider-id" disabled value={providerId} />
+        ) : isBuiltinMode ? (
+          <>
+            <Combobox
+              id="provider-id"
+              value={providerId}
+              options={builtinOptions}
+              disabled={busy}
+              required
+              autoFocus
+              placeholder="搜索并选择内置 Provider，例如 openai、google、deepseek"
+              emptyText="未找到匹配的内置 Provider，可切换到「自定义 Provider」"
+              onChange={(next) => {
+                setProviderId(next);
+                setError('');
+              }}
+            />
+            <small className="field-hint">
+              {matchedBuiltin
+                ? `已自带官方协议与 ${matchedBuiltin.models.length} 个内置模型，只需填写 API Key 即可使用。`
+                : '内置 Provider 只需填写 API Key；中转或私有网关请切换到「自定义 Provider」。'}
+            </small>
+          </>
+        ) : (
+          <>
+            <input
+              id="provider-id"
+              autoFocus
+              disabled={busy}
+              required
+              value={providerId}
+              onChange={(event) => {
+                setProviderId(event.target.value);
+                setError('');
+              }}
+              placeholder="自定义标识，例如 my-proxy、one-api、local-vllm"
+            />
+            <small className="field-hint">
+              以字母或数字开头（支持字母、数字、点、下划线和连字符），用于第三方中转站或自建网关。
+            </small>
+          </>
+        )}
 
-        <label htmlFor="provider-base-url">接口地址（Base URL）{isBuiltin ? '（可选）' : ''}</label>
-        <input
-          id="provider-base-url"
-          type="url"
-          disabled={busy}
-          required={!isBuiltin}
-          value={baseUrl}
-          onChange={(event) => setBaseUrl(event.target.value)}
-          placeholder={builtin?.base_url || '例如 https://api.example.com/v1'}
-        />
+        {!isBuiltinMode && (
+          <>
+            <label htmlFor="provider-base-url">接口地址（Base URL）</label>
+            <input
+              id="provider-base-url"
+              type="url"
+              disabled={busy}
+              required
+              value={baseUrl}
+              onChange={(event) => setBaseUrl(event.target.value)}
+              placeholder="例如 https://api.example.com/v1"
+            />
 
-        <label htmlFor="provider-api">接口类型{isBuiltin ? '（可选）' : ''}</label>
-        <select
-          id="provider-api"
-          disabled={busy}
-          required={!isBuiltin}
-          value={apiType}
-          onChange={(event) => setApiType(event.target.value)}
-        >
-          <option value="">{isBuiltin ? '内置自动确定' : '请选择接口协议'}</option>
-          {protocols.map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.label}
-            </option>
-          ))}
-        </select>
+            <label htmlFor="provider-api">接口类型</label>
+            <select
+              id="provider-api"
+              disabled={busy}
+              required
+              value={apiType}
+              onChange={(event) => setApiType(event.target.value)}
+            >
+              <option value="">请选择接口协议</option>
+              {protocols.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+          </>
+        )}
 
         <label htmlFor="provider-api-key">
           API Key
@@ -138,26 +233,87 @@ export function ProviderDialog({
             </span>
           )}
         </label>
-        <input
+        <PasswordInput
           id="provider-api-key"
-          type="password"
-          autoComplete="new-password"
           disabled={busy}
           required={!editing}
           value={apiKey}
-          onChange={(event) => setApiKey(event.target.value)}
+          onChange={setApiKey}
           placeholder={editing ? '留空保留已有凭据；填写则替换' : '输入此 Provider 的 API Key'}
         />
 
-        <label htmlFor="provider-models">常用模型 ID（可选，每行一个）</label>
-        <textarea
-          id="provider-models"
-          rows={3}
-          disabled={busy}
-          value={modelsText}
-          onChange={(event) => setModelsText(event.target.value)}
-          placeholder="例如 deepseek-chat&#10;deepseek-reasoner"
-        />
+        {isBuiltinMode ? (
+          <div className="advanced-section">
+            <button
+              type="button"
+              className="advanced-toggle"
+              aria-expanded={showAdvanced}
+              onClick={() => setShowAdvanced((current) => !current)}
+            >
+              <svg
+                className={showAdvanced ? 'is-open' : ''}
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+              >
+                <path d="M6 4.5 9.5 8 6 11.5" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              高级选项（反代地址 / 额外模型）
+            </button>
+
+            {showAdvanced && (
+              <div className="advanced-fields">
+                <label htmlFor="provider-base-url">接口地址覆盖（Base URL，可选）</label>
+                <input
+                  id="provider-base-url"
+                  type="url"
+                  disabled={busy}
+                  value={baseUrl}
+                  onChange={(event) => setBaseUrl(event.target.value)}
+                  placeholder={matchedBuiltin?.base_url || '留空使用官方默认地址'}
+                />
+
+                <label htmlFor="provider-api">接口类型（可选）</label>
+                <select
+                  id="provider-api"
+                  disabled={busy}
+                  value={apiType}
+                  onChange={(event) => setApiType(event.target.value)}
+                >
+                  <option value="">内置自动确定</option>
+                  {protocols.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.label}
+                    </option>
+                  ))}
+                </select>
+
+                <label htmlFor="provider-models">额外模型 ID（可选，每行一个）</label>
+                <textarea
+                  id="provider-models"
+                  rows={3}
+                  disabled={busy}
+                  value={modelsText}
+                  onChange={(event) => setModelsText(event.target.value)}
+                  placeholder="补充内置清单之外的模型 ID"
+                />
+              </div>
+            )}
+          </div>
+        ) : (
+          <>
+            <label htmlFor="provider-models">常用模型 ID（可选，每行一个）</label>
+            <textarea
+              id="provider-models"
+              rows={3}
+              disabled={busy}
+              value={modelsText}
+              onChange={(event) => setModelsText(event.target.value)}
+              placeholder={'例如 deepseek-chat\ndeepseek-reasoner'}
+            />
+          </>
+        )}
 
         {error && (
           <div role="alert" className="form-error">
@@ -166,14 +322,7 @@ export function ProviderDialog({
         )}
 
         <div className="dialog-actions">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => {
-              setApiKey('');
-              onClose();
-            }}
-          >
+          <button type="button" disabled={busy} onClick={handleClose}>
             取消
           </button>
           <button type="submit" className="primary" disabled={busy}>

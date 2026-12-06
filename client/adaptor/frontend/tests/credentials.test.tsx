@@ -88,9 +88,16 @@ describe('credentials management', () => {
       true,
     );
 
-    // Register a new custom provider.
+    // Register a new custom provider via the mode switcher.
     await user.click(screen.getByRole('button', { name: '＋ 新增凭据' }));
     const createDialog = screen.getByRole('dialog', { name: '新增 Provider 凭据' });
+    // Default builtin mode marks already-registered builtin provider as disabled in the custom dark combobox.
+    const builtinInput = within(createDialog).getByLabelText('Provider');
+    await user.click(builtinInput);
+    const registeredOption = await screen.findByRole('option', { name: /openai.*已注册/ });
+    expect(registeredOption).toHaveProperty('disabled', true);
+    // Switch to custom mode and fill out fields.
+    await user.click(within(createDialog).getByRole('tab', { name: '自定义 Provider' }));
     await user.type(within(createDialog).getByLabelText('Provider'), 'my-proxy');
     await user.type(
       within(createDialog).getByLabelText('接口地址（Base URL）'),

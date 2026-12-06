@@ -1,12 +1,25 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { getRuntime, updateRuntime } from '../../../api/runtime';
 import type { RuntimeDetails } from '../../../api/types';
+import { Combobox, type ComboboxOption } from '../../../components/Combobox';
 import { Modal } from '../../../components/Modal';
 import { SystemPromptField, systemPromptError } from '../SystemPromptField';
 import type { ConfigDialogProps } from '../types';
 import type { PiConfig, PiConfigInput, PiOptions, ThinkingLevel } from './types';
 
-export function PiConfigDialog({ agentId, onSaved, onClose }: ConfigDialogProps) {
+const protocolNames: Record<string, string> = {
+  'openai-completions': 'OpenAI Chat Completions',
+  'openai-responses': 'OpenAI Responses',
+  'anthropic-messages': 'Anthropic Messages',
+  'google-generative-ai': 'Google Generative AI',
+};
+
+export function PiConfigDialog({
+  agentId,
+  onSaved,
+  onClose,
+  onOpenCredentials,
+}: ConfigDialogProps) {
   const [data, setData] = useState<RuntimeDetails<PiConfig, PiOptions>>();
   const [provider, setProvider] = useState('');
   const [model, setModel] = useState('');
@@ -38,6 +51,15 @@ export function PiConfigDialog({ agentId, onSaved, onClose }: ConfigDialogProps)
   const availableModels = data?.options.available_models ?? [];
   const liveProviders = [...new Set(availableModels.map((option) => option.provider))];
   const selectedProvider = registeredProviders.find((option) => option.id === provider.trim());
+
+  const modelOptions = useMemo<ComboboxOption[]>(() => {
+    if (!selectedProvider) return [];
+    return selectedProvider.models.map((item) => ({
+      value: item.id,
+      label: item.name && item.name !== item.id ? item.name : item.id,
+      note: item.builtin ? '内置' : '自定义',
+    }));
+  }, [selectedProvider]);
 
   function changeProvider(value: string) {
     setProvider(value);
@@ -79,15 +101,33 @@ export function PiConfigDialog({ agentId, onSaved, onClose }: ConfigDialogProps)
   }
 
   return (
-    <Modal titleId="runtime-title" title="Pi 运行配置" className="runtime-dialog">
+    <Modal
+      titleId="runtime-title"
+      title="Pi 运行配置"
+      className="runtime-dialog"
+      onClose={onClose}
+      closeDisabled={busy}
+    >
       {hotUpdate ? (
         <p>运行中可切换已有模型和思考强度；修改系统提示词或清空模型请先停用 Agent。</p>
       ) : (
         <p>仅可选择已在左侧「凭据管理」中注册的 Provider；接口地址与密钥统一在凭据管理维护。</p>
       )}
       {data && !hotUpdate && registeredProviders.length === 0 && (
-        <div className="notice warning">
-          尚未注册任何 Provider 凭据，请先前往左侧「凭据管理」新增凭据。
+        <div className="notice warning notice-inline-action">
+          <span>尚未注册任何 Provider 凭据，请先前往左侧「凭据管理」新增凭据。</span>
+          {onOpenCredentials && (
+            <button
+              type="button"
+              className="small"
+              onClick={() => {
+                onClose();
+                onOpenCredentials();
+              }}
+            >
+              前往凭据管理 →
+            </button>
+          )}
         </div>
       )}
       <form onSubmit={save} autoComplete="off">
@@ -116,6 +156,15 @@ export function PiConfigDialog({ agentId, onSaved, onClose }: ConfigDialogProps)
               )}
           </select>
 
+          {!hotUpdate && selectedProvider && (
+            <small className="field-hint">
+              地址：{selectedProvider.base_url || '默认地址'} · 协议：
+              {selectedProvider.api
+                ? (protocolNames[selectedProvider.api] ?? selectedProvider.api)
+                : '内置自动确定'}
+            </small>
+          )}
+
           <div className="model-fields">
             <div>
               <label htmlFor="runtime-model">Model</label>
@@ -136,24 +185,16 @@ export function PiConfigDialog({ agentId, onSaved, onClose }: ConfigDialogProps)
                     ))}
                 </select>
               ) : (
-                <>
-                  <input
-                    id="runtime-model"
-                    list="runtime-models"
-                    required={!!provider}
-                    disabled={!provider}
-                    value={model}
-                    onChange={(event) => setModel(event.target.value)}
-                    placeholder={provider ? '选择或输入准确的模型 ID' : '请先选择 Provider'}
-                  />
-                  <datalist id="runtime-models">
-                    {selectedProvider?.models.map((option) => (
-                      <option key={option.id} value={option.id}>
-                        {option.name}
-                      </option>
-                    ))}
-                  </datalist>
-                </>
+                <Combobox
+                  id="runtime-model"
+                  value={model}
+                  options={modelOptions}
+                  required={!!provider}
+                  disabled={!provider}
+                  placeholder={provider ? '搜索选择或输入模型 ID' : '请先选择 Provider'}
+                  emptyText="可直接输入自定义模型 ID"
+                  onChange={setModel}
+                />
               )}
             </div>
             <div>
