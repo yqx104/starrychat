@@ -3,9 +3,10 @@ import { writeFileSync } from 'node:fs';
 import { createAgentSessionFromServices, createAgentSessionServices, ModelRuntime, SettingsManager,
   type CreateAgentSessionRuntimeFactory } from '@earendil-works/pi-coding-agent';
 import type { AuthContext, CredentialStore } from '@earendil-works/pi-ai';
-import { remoteCredentials, privateConfigValue, validateModelCredentials } from '../config/credentials.ts';
+import { privateConfigValue, remoteCredentials, validateModelCredentials } from '../config/credentials.ts';
 import { validateSystemPrompt } from '../config/prompt.ts';
 import { piSettings } from '../config/runtime.ts';
+import { createWebToolsExtension } from '../extensions/web/index.ts';
 import type { RuntimeBootstrap } from '../model/types.ts';
 import { ConfigurationError } from '../model/errors.ts';
 
@@ -45,6 +46,7 @@ export function privateRuntimeFactory(bootstrap: RuntimeBootstrap): CreateAgentS
       resourceLoaderOptions: {
         systemPrompt: '', appendSystemPrompt: [],
         systemPromptOverride: () => systemPrompt,
+        extensionFactories: [createWebToolsExtension()],
       },
     });
     const provider = settingsManager.getDefaultProvider();
