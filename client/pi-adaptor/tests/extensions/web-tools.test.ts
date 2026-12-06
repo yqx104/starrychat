@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import type { Credential, CredentialStore } from '@earendil-works/pi-ai';
 import {
   createAgentSessionFromServices,
   createAgentSessionServices,
@@ -13,6 +14,7 @@ import {
 } from '@earendil-works/pi-coding-agent';
 import {
   createWebToolsExtension,
+  GeminiGroundingSearchProvider,
   isBlockedHostname,
   isBlockedIp,
   SearchRouter,
@@ -22,6 +24,7 @@ import {
   WebFetcher,
   type SearchProvider,
 } from '../../src/extensions/web/index.ts';
+import { createPrivateModelRuntime, resolveGoogleSearchProviders } from '../../src/session/runtime.ts';
 
 function buildMinimalPdf(pages: string[]): Buffer {
   const escapePdfText = (text: string) =>
@@ -453,6 +456,157 @@ test('Pi InlineExtension registers web_fetch by default, hides web_search until 
     {} as never,
   );
   assert.equal(searchResult.content[0].type, 'text');
+  assert.match(searchResult.content[0].text, /<<<EXTERNAL_UNTRUSTED_WEB_CONTENT>>>/);
   assert.match(searchResult.content[0].text, /Pi Docs/);
   assert.match(searchResult.content[0].text, /https:\/\/pi\.dev/);
+});
+
+test('GeminiGroundingSearchProvider calls generateContent with google_search tool, filters domains, and handles errors', async t => {
+  let seenPath = '';
+  let seenApiKey = '';
+  let seenBody: Record<string, unknown> | undefined;
+
+  const server = await startMockServer((req, res) => {
+    seenPath = req.url ?? '';
+    seenApiKey = String(req.headers['x-goog-api-key'] ?? '');
+    const chunks: Buffer[] = [];
+    req.on('data', chunk => chunks.push(Buffer.from(chunk)));
+    req.on('end', () => {
+      const text = Buffer.concat(chunks).toString('utf8');
+      seenBody = text ? JSON.parse(text) : undefined;
+
+      if (seenApiKey === 'bad-key') {
+        res.writeHead(403, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: { code: 403, message: 'API key not valid' } }));
+        return;
+      }
+
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  { text: 'internal reasoning to skip', thought: true },
+                  { text: 'Pi coding agent is a minimal extensible harness.\u200B' },
+                ],
+              },
+              groundingMetadata: {
+                webSearchQueries: ['pi coding agent'],
+                groundingChunks: [
+                  { web: { uri: 'https://docs.github.com/pi-mono', title: 'GitHub Docs' } },
+                  { web: { uri: 'https://spam.example.org/post', title: 'Spam Blog' } },
+                  { web: { uri: 'https://pi.dev/guide', title: 'Pi Official Guide' } },
+                  { web: { uri: 'https://pi.dev/guide', title: 'Duplicate Entry' } },
+                ],
+                groundingSupports: [
+                  {
+                    segment: { text: 'Pi supports inline extensions and custom tools.' },
+                    groundingChunkIndices: [0, 2],
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+      );
+    });
+  });
+  t.after(() => server.close());
+
+  const provider = new GeminiGroundingSearchProvider({
+    getApiKey: async () => 'test-gemini-key',
+    baseUrl: `${server.baseUrl}/v1beta`,
+    resolveRedirectUrls: false,
+  });
+
+  const result = await provider.search({
+    query: 'pi coding agent',
+    limit: 5,
+    blockedDomains: ['spam.example.org'],
+  });
+
+  assert.equal(seenPath, '/v1beta/models/gemini-flash-latest:generateContent');
+  assert.equal(seenApiKey, 'test-gemini-key');
+  assert.deepEqual(seenBody?.tools, [{ google_search: {} }]);
+  assert.equal(result.provider, 'google-grounding');
+  assert.equal(result.summary, 'Pi coding agent is a minimal extensible harness.');
+  assert.deepEqual(result.searchQueries, ['pi coding agent']);
+  assert.equal(result.results.length, 2);
+  assert.equal(result.results[0].url, 'https://docs.github.com/pi-mono');
+  assert.match(result.results[0].snippet, /inline extensions/);
+  assert.equal(result.results[1].url, 'https://pi.dev/guide');
+
+  // Allowed domains filter
+  const filtered = await provider.search({
+    query: 'pi coding agent',
+    allowedDomains: ['github.com'],
+  });
+  assert.equal(filtered.results.length, 1);
+  assert.equal(filtered.results[0].url, 'https://docs.github.com/pi-mono');
+
+  // API error propagation
+  const badProvider = new GeminiGroundingSearchProvider({
+    getApiKey: async () => 'bad-key',
+    baseUrl: `${server.baseUrl}/v1beta`,
+  });
+  await assert.rejects(() => badProvider.search({ query: 'fail' }), /403.*API key not valid/);
+});
+
+test('resolveGoogleSearchProviders reuses stored google credential and custom baseUrl automatically', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'pi-google-search-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+
+  const server = await startMockServer((_req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(
+      JSON.stringify({
+        candidates: [
+          {
+            content: { parts: [{ text: 'Grounded summary from Google.' }] },
+            groundingMetadata: {
+              groundingChunks: [{ web: { uri: 'https://example.com/news', title: 'Example News' } }],
+            },
+          },
+        ],
+      }),
+    );
+  });
+  t.after(() => server.close());
+
+  const data: Record<string, Credential> = {};
+  const store: CredentialStore = {
+    async read(id) { return data[id]; },
+    async list() { return Object.entries(data).map(([providerId, value]) => ({ providerId, type: value.type })); },
+    async modify(id, fn) { const next = await fn(data[id]); if (next) data[id] = next; return next ?? data[id]; },
+    async delete(id) { delete data[id]; },
+  };
+
+  const modelsConfig = {
+    providers: {
+      google: { baseUrl: `${server.baseUrl}/v1beta` },
+    },
+  };
+
+  const noKeyDir = join(dir, 'no-key');
+  const withKeyDir = join(dir, 'with-key');
+  mkdirSync(noKeyDir, { recursive: true });
+  mkdirSync(withKeyDir, { recursive: true });
+
+  // Without google credential -> empty providers
+  const runtimeWithoutKey = await createPrivateModelRuntime(modelsConfig, store, noKeyDir);
+  const emptyProviders = await resolveGoogleSearchProviders(runtimeWithoutKey, modelsConfig);
+  assert.equal(emptyProviders.length, 0);
+
+  // With google credential stored -> automatically builds GeminiGroundingSearchProvider
+  data.google = { type: 'api_key', key: 'stored-google-key' };
+  const runtimeWithKey = await createPrivateModelRuntime(modelsConfig, store, withKeyDir);
+  const activeProviders = await resolveGoogleSearchProviders(runtimeWithKey, modelsConfig);
+  assert.equal(activeProviders.length, 1);
+  assert.equal(activeProviders[0].name, 'google-grounding');
+
+  const response = await activeProviders[0].search({ query: 'latest news' });
+  assert.equal(response.summary, 'Grounded summary from Google.');
+  assert.equal(response.results[0].url, 'https://example.com/news');
 });

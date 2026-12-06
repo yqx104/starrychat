@@ -23,6 +23,8 @@ export interface SearchResultItem {
 export interface SearchResponse {
   provider: string;
   query: string;
+  summary?: string;
+  searchQueries?: string[];
   results: SearchResultItem[];
 }
 

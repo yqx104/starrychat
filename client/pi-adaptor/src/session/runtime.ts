@@ -6,7 +6,7 @@ import type { AuthContext, CredentialStore } from '@earendil-works/pi-ai';
 import { privateConfigValue, remoteCredentials, validateModelCredentials } from '../config/credentials.ts';
 import { validateSystemPrompt } from '../config/prompt.ts';
 import { piSettings } from '../config/runtime.ts';
-import { createWebToolsExtension } from '../extensions/web/index.ts';
+import { createWebToolsExtension, GeminiGroundingSearchProvider, type SearchProvider } from '../extensions/web/index.ts';
 import type { RuntimeBootstrap } from '../model/types.ts';
 import { ConfigurationError } from '../model/errors.ts';
 
@@ -36,17 +36,37 @@ export async function createPrivateModelRuntime(models: Record<string, unknown>,
   return runtime;
 }
 
+export async function resolveGoogleSearchProviders(
+  modelRuntime: ModelRuntime,
+  models: Record<string, unknown>,
+): Promise<SearchProvider[]> {
+  const googleAuth = await modelRuntime.getAuth('google');
+  const apiKey = googleAuth?.auth.apiKey?.trim();
+  if (!apiKey) return [];
+
+  const providers = models.providers as Record<string, Record<string, unknown> | undefined> | undefined;
+  const configuredBaseUrl = typeof providers?.google?.baseUrl === 'string' ? providers.google.baseUrl : undefined;
+
+  return [
+    new GeminiGroundingSearchProvider({
+      getApiKey: async () => (await modelRuntime.getAuth('google'))?.auth.apiKey?.trim(),
+      baseUrl: configuredBaseUrl,
+    }),
+  ];
+}
+
 export function privateRuntimeFactory(bootstrap: RuntimeBootstrap): CreateAgentSessionRuntimeFactory {
   return async ({ cwd, agentDir, sessionManager, sessionStartEvent }) => {
     const config = piSettings(bootstrap.config);
     const systemPrompt = validateSystemPrompt(bootstrap.systemPrompt);
     const settingsManager = SettingsManager.inMemory(config.settings);
     const modelRuntime = await createPrivateModelRuntime(config.models, remoteCredentials(bootstrap.credentials), bootstrap.runtimeDir);
+    const searchProviders = await resolveGoogleSearchProviders(modelRuntime, config.models);
     const services = await createAgentSessionServices({ cwd, agentDir, settingsManager, modelRuntime,
       resourceLoaderOptions: {
         systemPrompt: '', appendSystemPrompt: [],
         systemPromptOverride: () => systemPrompt,
-        extensionFactories: [createWebToolsExtension()],
+        extensionFactories: [createWebToolsExtension({ searchProviders })],
       },
     });
     const provider = settingsManager.getDefaultProvider();

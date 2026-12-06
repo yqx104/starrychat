@@ -31,6 +31,12 @@ export function createWebToolsExtension(options: WebToolsExtensionOptions = {}):
 
 export { WebFetcher, type WebFetcherOptions, type WebFetchRequest, type WebFetchResult } from './core/fetch.ts';
 export { SearchRouter, type SearchProvider, type SearchQuery, type SearchResponse, type SearchResultItem } from './core/search.ts';
+export {
+  DEFAULT_GEMINI_BASE_URL,
+  DEFAULT_GEMINI_SEARCH_MODEL,
+  GeminiGroundingSearchProvider,
+  type GeminiGroundingProviderOptions,
+} from './core/providers/gemini-grounding.ts';
 export { PinnedDispatcherPool, SsrfError, isBlockedHostname, isBlockedIp, validateAndResolveUrl } from './core/ssrf.ts';
 export { LruTtlCache } from './core/cache.ts';
 export { extractDocument, UnsupportedContentTypeError } from './core/extract.ts';
