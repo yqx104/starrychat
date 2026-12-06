@@ -2,7 +2,7 @@
 
 TypeScript 后端使用 SQLite 保存接入的 IM Agent 和本机收件箱；React/Vite 前端通过同源 `/adaptor-api` 代理调用后端。每个启用的 Agent 有一条到 Trigger 的 WS/WSS 连接。浏览器关闭不会停止后端接收。
 
-本版完成账号接入、连接状态、启停与重新认证、消息落盘 ACK、去重和离线重连补发，并通过运行器（harness）接口管理每个 Agent 的主会话。运行器在接入 Agent 时选择，之后不能更换；目前注册的运行器只有 [Pi](../pi-adaptor/README.md)。Agent 登记、会话订阅、退订、解散和消息经 IM 的持久化队列同步到 Trigger，再经 WS 投递到 adaptor，最后由 Dispatcher 默认以 `steer` 提交到该 Agent 的主会话。运行器通过 adaptor 的通用 IM MCP 工具查询和发送消息；文本、工具活动和错误在本机页面展示，主子 session 暂未实现。
+本版完成账号接入、连接状态、启停与重新认证、消息落盘 ACK、去重和离线重连补发，并通过运行器（harness）接口管理每个 Agent 的主会话。运行器在接入 Agent 时选择，之后不能更换；目前注册的运行器只有 [Pi](../pi-adaptor/README.md)。Agent 登记、会话订阅、退订、解散和消息经 IM 的持久化队列同步到 Trigger，再经 WS 投递到 adaptor，最后由 Dispatcher 默认以 `steer` 提交到该 Agent 的主会话。文本、工具活动和错误在本机页面展示；Agent 主动调用 IM 与主子 session 暂未接入。
 
 ## 后端目录与职责
 
@@ -12,10 +12,10 @@ TypeScript 后端使用 SQLite 保存接入的 IM Agent 和本机收件箱；Rea
 | --- | --- |
 | `cmd/` | `main.ts` 组装服务并管理启停；`harnesses.ts` 是唯一注册具体运行器的位置；`init-db.ts` 显式初始化空库。 |
 | `config/` | 读取配置、校验配置项和解析本机路径。 |
-| `http/` | 请求解析、路由分发、响应与错误处理；`mcp.ts` 负责本机 HTTP MCP 传输和认证入口。 |
-| `service/` | 账号接入与启停、主会话生命周期与恢复、输入派发、收件落盘后 ACK，以及 `im-mcp.ts` 中的通用工具和身份绑定。 |
-| `repository/` | SQLite 访问、收件去重和原子状态更新；私有文件保存独立的 MCP 访问凭据。 |
-| `clients/` | IM HTTP 调用，以及 Trigger WS 连接、心跳、重连和协议收发。 |
+| `http/` | 请求解析、路由分发、响应与错误处理。 |
+| `service/` | 账号接入与启停、主会话生命周期与恢复、输入派发、收件落盘后 ACK。 |
+| `repository/` | SQLite 访问、收件去重和原子状态更新。 |
+| `clients/` | IM 登录调用，以及 Trigger WS 连接、心跳、重连和协议收发。 |
 | `model/` | 内部共享数据类型和业务错误。 |
 
 HTTP 层调用业务层，业务层使用存储层和外部客户端；客户端不访问 SQLite。Trigger 客户端通过回调交付消息，`service/connections.ts` 先完成落盘，再让客户端发送 ACK，最后唤醒派发器。`sql/schema.sql` 保存当前完整结构；测试位于 `tests/`，其中 `tests/pi/` 是使用 Pi 的端到端测试。
@@ -102,25 +102,6 @@ ADAPTOR_API_TARGET=http://127.0.0.1:4183 npm run dev --workspace=@starrychat/ada
 
 在线状态保存在进程内存中。`enabled` 才是数据库中的连接意图，重启后据此重新建立连接。在 Trigger 单实例内，同一 Agent 同一时间只能有一条活动连接；冲突时展示状态并重试。`adaptor_id` 是本机实例标识，不授予账号权限。
 
-## IM MCP 与运行器接入
-
-现有环回 HTTP 服务提供 `/mcp`，使用标准 Streamable HTTP 的无状态 JSON 响应模式。每次请求单独创建 MCP server/transport，认证绑定当前 Agent；不共享 MCP 会话状态，不建立额外的 Trigger 连接，也不负责推送唤醒。MCP 在 adaptor 运行期间可用，不依赖任何运行器实例的启停。
-
-| 工具 | 输入与结果 |
-| --- | --- |
-| `im_whoami` | 无参数；调用 IM 验证登录并返回 `{participant}`。 |
-| `im_list_conversations` | 无参数；返回 `{conversations}`，包含隐藏和已解散状态。 |
-| `im_get_conversation` | `conversation_id`；返回 `{conversation,members}`，便于识别单聊对象和 @ 目标。 |
-| `im_list_participants` | 可选 `kind: human/agent`；返回 `{participants}`。 |
-| `im_list_messages` | `conversation_id`、`limit`（默认 20，最大 50）、互斥的 `before_seq/after_seq`；返回 `{messages,has_more}`，按会话内序号升序，读取 IM 完整历史。 |
-| `im_send_message` | `conversation_id,content`，可选 `quoted_message_id,mentioned_agent_ids`；返回 `{message}`。 |
-
-工具返回结构化 JSON，并附带相同内容的 MCP text。身份来自访问凭据，不接受 `agent_id`／`sender_id` 参数；所有消息操作都要显式指定会话。群聊中只有 `mentioned_agent_ids` 会触发对应 Agent。发送成功仅表示 IM 已保存；网络中断、服务端错误或成功响应无法解析时返回 `SEND_RESULT_UNKNOWN`，需要查询历史核实，客户端不会自动重发。IM 登录失效时返回 `IM_AUTH_REQUIRED`，在 adaptor 页面重新认证后，原 MCP 配置可以继续使用。
-
-首次为 Agent 提供连接配置时，adaptor 在 `<sqlite_path>.mcp-credentials.json` 中原子保存该 Agent 的随机 MCP 凭据，文件权限 `0600`；该文件与 SQLite 位于同一私有运行目录，重启后复用。它只用于访问本机 MCP，不是 IM Token。IM Token 仍保存在 SQLite，每次调用时动态读取；HTTP 响应带来的续期写回会先比较原 Token，迟到的响应不会覆盖重新认证或 Trigger 已保存的凭据。凭据文件损坏时拒绝启动，不会静默覆盖。
-
-adaptor 只向运行器传递 `{name,url,headers}`，由运行器决定如何配置自身的 MCP 客户端；Pi 的接入方式见 [pi-adaptor](../pi-adaptor/README.md)。MCP 凭据不会出现在浏览器响应、模型工具参数或 SQLite 的运行配置中。
-
 ## HTTP 接口
 
 浏览器访问以下路径时加 `/adaptor-api` 前缀。后端只监听环回地址，写操作使用 JSON，浏览器请求要求同源。
@@ -130,7 +111,6 @@ adaptor 只向运行器传递 `{name,url,headers}`，由运行器决定如何配
 | `GET /healthz` | SQLite 可用时返回 `{status:"ok"}` |
 | `GET /config` | 返回 `adaptor_id`、`im_base_url`、`trigger_ws_url` |
 | `GET /harnesses` | 返回已注册的运行器 `{harnesses:[{id,label}]}`，第一个为默认选项 |
-| `POST /mcp` | 标准 MCP JSON-RPC；必须携带该 Agent 的本机 MCP Bearer 凭据，工具结果不返回 IM Token。 |
 | `GET /agents` | 返回 `{agents}`，不含 Token，附带运行器、连接状态、连接时间和最近错误 |
 | `POST /agents` | `{username,password,harness}`；成功 `201 {agent}`，默认启用；未注册的运行器返回 `400`，重复接入返回 `409` |
 | `PATCH /agents/{id}` | `{enabled:boolean}`；返回 `{agent}` |
@@ -170,4 +150,4 @@ npm run test:adaptor
 TRIGGER_TEST_MYSQL=1 go test -race ./server/backend/trigger/...
 ```
 
-`npm run test:core --workspace=@starrychat/adaptor-backend` 运行通用测试：使用真实临时 SQLite 和测试运行器，覆盖接入时选择运行器、配置与热更新时机、私密数据句柄失效、并发、去重、启停、异常恢复、旧库结构拒绝启动且数据不变，以及 HTTP 接口。除入口进程测试需要已构建的 Pi 适配包外，通用测试不依赖具体运行器。`npm run test:pi --workspace=@starrychat/adaptor-backend` 使用原生 RPC 协议子进程、Pi SDK、真实 Pi RPC 和本地 OpenAI 兼容模拟模型，验证派发顺序、steering、热更新、事件、提示词、MCP 工具执行和重启后的历史。Go 集成测试使用仓库外的隔离 MySQL、真实 IM 服务、Trigger WS、Node adaptor 和真实 Pi RPC，从 IM 建会话、群聊 @、发消息到 Pi 输出验证完整链路，并保留原有的鉴权、ACK、重连和恢复覆盖。模型服务只是环回地址上的确定性测试服务，不验证外部模型服务或个人模型凭据。所有测试账号与消息只存在于临时测试库中。
+`npm run test:core --workspace=@starrychat/adaptor-backend` 运行通用测试：使用真实临时 SQLite 和测试运行器，覆盖接入时选择运行器、配置与热更新时机、私密数据句柄失效、并发、去重、启停、异常恢复、旧库结构拒绝启动且数据不变，以及 HTTP 接口。除入口进程测试需要已构建的 Pi 适配包外，通用测试不依赖具体运行器。`npm run test:pi --workspace=@starrychat/adaptor-backend` 使用原生 RPC 协议子进程、Pi SDK、真实 Pi RPC 和本地 OpenAI 兼容模拟模型，验证派发顺序、steering、热更新、事件、提示词、配置隔离和重启后的历史。Go 集成测试使用仓库外的隔离 MySQL、真实 IM 服务、Trigger WS、Node adaptor 和真实 Pi RPC，从 IM 建会话、群聊 @、发消息到 Pi 输出验证完整链路，并保留原有的鉴权、ACK、重连和恢复覆盖。模型服务只是环回地址上的确定性测试服务，不验证外部模型服务或个人模型凭据。所有测试账号与消息只存在于临时测试库中。

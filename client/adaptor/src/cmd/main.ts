@@ -6,7 +6,6 @@ import { createApp } from '../http/server.ts';
 import { Sessions } from '../service/sessions.ts';
 import { Agents } from '../service/agents.ts';
 import { Dispatcher } from '../service/dispatch.ts';
-import { ImMcp } from '../service/im-mcp.ts';
 import { createHarnesses } from './harnesses.ts';
 
 process.umask(0o077);
@@ -14,13 +13,12 @@ const configPath = resolve(process.argv[2] ?? process.env.ADAPTOR_CONFIG ?? 'loc
 const config = loadConfig(configPath);
 const harnesses = createHarnesses(config, dirname(configPath));
 const store = new Store(config.sqlite_path);
-const mcp = new ImMcp(store, config);
-const sessions = new Sessions(store, config, harnesses, id => [mcp.connection(id)]);
+const sessions = new Sessions(store, config, harnesses);
 const dispatcher = new Dispatcher(store, sessions);
 sessions.onReady = id => dispatcher.wake(id);
 const connections = new Connections(store, config, id => dispatcher.wake(id));
 const agents = new Agents(store, config, connections, sessions);
-const server = createApp(config, agents, sessions, () => store.checkHealth(), mcp);
+const server = createApp(config, agents, sessions, () => store.checkHealth());
 const address = new URL(`http://${config.address}`);
 server.listen(Number(address.port), address.hostname.replace(/^\[|\]$/g, ''), () => {
   connections.startAll();

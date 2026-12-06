@@ -1,6 +1,5 @@
 export { ConfigurationError, RestartRequiredError, InputError, errorMessage } from './errors.ts';
 
-export interface McpConnection { name: string; url: string; headers?: Record<string, string> }
 export interface Input { id: number; text: string }
 // Acceptance is not task completion. Only handled inputs need no model-history recovery.
 export type Disposition = 'started' | 'queued' | 'handled';
@@ -77,7 +76,6 @@ export interface SessionConfig extends HarnessContext {
 }
 export interface OpenConfig extends SessionConfig {
   secrets: SecretStore;
-  mcpServers: McpConnection[];
 }
 export interface ConfigView {
   config: Record<string, unknown>;

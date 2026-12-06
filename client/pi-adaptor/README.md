@@ -10,18 +10,16 @@ src/
 ├── harness.ts              # 公共接口实现、注册选项、目录准备与原生引用创建
 ├── config/
 │   ├── runtime.ts          # Pi 运行配置表单校验、读取、保存和目录布局
-│   ├── files.ts            # MCP 资源配置文件的原子读写
 │   ├── credentials.ts      # 子进程侧 HTTP CredentialStore 及模型凭据引用校验
 │   ├── selection.ts        # 默认 provider/model 和思考强度
 │   ├── models.ts           # 模型候选、接口、认证配置与组合保存
-│   ├── mcp.ts              # 通用连接信息转换为 Pi 私有 MCP 配置
 │   └── prompt.ts           # 必填提示词与 1 MiB UTF-8 校验
 ├── session/
 │   ├── session.ts          # PiSession 生命周期、输入、热更新与状态检查
 │   ├── credential-server.ts # 每个子进程独立的 loopback 凭据服务与 Provider 租约
 │   ├── rpc.ts              # 原生 JSONL RPC 的进程传输、超时与请求关联
 │   ├── rpc-entry.ts        # 公开 SDK 创建运行时，启动原生 runRpcMode
-│   ├── runtime.ts          # 注入私有存储、Provider、提示词与内置扩展
+│   ├── runtime.ts          # 注入私有存储、Provider 与提示词
 │   ├── events.ts           # 原生事件转换为公共展示事件和阶段
 │   ├── history.ts          # 会话文件定位、身份校验与历史输入读取
 │   └── environment.ts      # RPC 子进程环境变量隔离
@@ -34,7 +32,7 @@ src/
 
 在项目根完成依赖安装和 Pi 模型目录准备后，执行 `npm run build:adaptor`。默认入口是 `client/pi-adaptor/dist/session/rpc-entry.js`；adaptor 配置 `harnesses.pi.cli_path` 可指定其他兼容入口，相对路径按配置文件所在目录解析，其他键会被拒绝。Pi SDK 在子进程启动或历史核对时才加载，Pi 缺少构建或启动失败不会影响 adaptor 收件。上游源码与来源提交逐字节一致，项目适配不得修改 `agents/pi/upstream/`，详见[源码维护与构建说明](../../agents/pi/README.md)。
 
-上游 `RpcClient` 固定继承宿主环境，无法满足实例凭据隔离，因此 pi-adaptor 使用独立的进程传输层，命令和事件格式与原生保持一致。私有配置通过 `SettingsManager.inMemory`、`CredentialStore`、Provider 注册和 ResourceLoader 配置接入，不修改或替换上游实现。MCP、codemode、tool search 通过上游公开的扩展工厂显式加载。
+上游 `RpcClient` 固定继承宿主环境，无法满足实例凭据隔离，因此 pi-adaptor 使用独立的进程传输层，命令和事件格式与原生保持一致。私有配置通过 `SettingsManager.inMemory`、`CredentialStore`、Provider 注册和 ResourceLoader 配置接入，不修改或替换上游实现。当前不加载 Pi 的内置 `mcp`、`codemode` 和 `tool-search` 扩展。
 
 ## 目录与生命周期
 
@@ -43,7 +41,7 @@ adaptor 只管理 `<agent_root>/<agent_id>/` 和其中的 `workspace/`。`prepar
 ```text
 <agent_root>/<agent_id>/
 ├── workspace/                  # adaptor 管理，RPC cwd
-├── pi-config/                  # MCP、Skills、扩展和上下文资源
+├── pi-config/                  # Skills、扩展和上下文资源
 └── sessions/<session_id>/      # Pi 原生 JSONL 历史，session_id 为 adaptor 主会话 ID
 ```
 
@@ -74,10 +72,4 @@ Pi 子进程只继承启动所需的环境变量，不读取宿主机模型密�
 
 `CredentialServer` 是每个 `PiSession` 独立的 loopback HTTP 服务，使用随机 Bearer 凭据，只能通过 adaptor 传入的 `SecretStore` 访问当前 Agent 的认证条目，Pi 层不直接依赖 SQLite。子进程中的 `remoteCredentials()` 实现公开的异步 CredentialStore：并发读取共享同一个在途快照；每次修改先获取 Provider 租约，读取最新值，执行 SDK 回调后提交。OAuth 续期成功后，即使模型请求已取消也必须保存结果。租约 30 秒超时后，该进程的凭据服务整体失效。关闭时先只允许提交或释放，等待进行中的续期写入完成后再撤销，然后才停止子进程。
 
-## MCP
-
-`OpenConfig.mcpServers` 接收 `McpConnection[]`，每项只有 `{name,url,headers?}`。`open()` 在启动 RPC 前将托管项写入本实例的 `pi-config/mcp.json`，使用 HTTP transport、`enabled: true` 和 `exposure: direct`，因此 Pi 原生 MCP 客户端会直接向模型提供这些工具。配置目录权限为 `0700`、文件为 `0600`，原子替换并保留其他 MCP 项；每次重启都会更新托管配置。配置损坏、符号链接指向目录外、同名命名空间冲突，或工作目录 `.pi/mcp.json` 覆盖托管项时，抛出 `ConfigurationError`。
-
-通用 IM 工具、登录与续期、MCP Server 和访问凭据签发都属于 adaptor。pi-adaptor 只处理 Pi 配置、凭据桥接及 RPC，不查询 IM、不读取 adaptor SQLite，也不管理通用 MCP 服务的生命周期。MCP 凭据由 adaptor 传入，独立于 IM Token，不写入 `PiSettings`、模型请求或对外运行状态。
-
-`npm test --workspace=@starrychat/pi-adaptor` 使用真实进程传输、确定性的 JSONL 子进程和上游 SDK，覆盖生命周期、热更新、环境变量隔离、凭据服务租约、提示词、MCP 配置与异常边界。外部模型调用不在自动化测试范围内。
+`npm test --workspace=@starrychat/pi-adaptor` 使用真实进程传输、确定性的 JSONL 子进程和上游 SDK，覆盖生命周期、热更新、环境变量隔离、凭据服务租约、提示词与异常边界。外部模型调用不在自动化测试范围内。

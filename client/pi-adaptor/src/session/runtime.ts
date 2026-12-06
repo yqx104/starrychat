@@ -1,7 +1,6 @@
 import { join } from 'node:path';
 import { writeFileSync } from 'node:fs';
-import { createAgentSessionFromServices, createAgentSessionServices, createCodemodeExtension,
-  createMcpExtension, createToolSearchExtension, ModelRuntime, SettingsManager,
+import { createAgentSessionFromServices, createAgentSessionServices, ModelRuntime, SettingsManager,
   type CreateAgentSessionRuntimeFactory } from '@earendil-works/pi-coding-agent';
 import type { AuthContext, CredentialStore } from '@earendil-works/pi-ai';
 import { remoteCredentials, privateConfigValue, validateModelCredentials } from '../config/credentials.ts';
@@ -44,11 +43,6 @@ export function privateRuntimeFactory(bootstrap: RuntimeBootstrap): CreateAgentS
     const modelRuntime = await createPrivateModelRuntime(config.models, remoteCredentials(bootstrap.credentials), bootstrap.runtimeDir);
     const services = await createAgentSessionServices({ cwd, agentDir, settingsManager, modelRuntime,
       resourceLoaderOptions: {
-        extensionFactories: [
-          { name: 'codemode', factory: createCodemodeExtension(), builtin: true, replaceable: true },
-          { name: 'tool-search', factory: createToolSearchExtension(), builtin: true, replaceable: true },
-          { name: 'mcp', factory: createMcpExtension(), builtin: true, replaceable: true },
-        ],
         systemPrompt: '', appendSystemPrompt: [],
         systemPromptOverride: () => systemPrompt,
       },

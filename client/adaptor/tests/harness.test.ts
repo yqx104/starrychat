@@ -75,9 +75,8 @@ function fixture(t: TestContext) {
     describeSession(nativeRef) { return { history: (nativeRef as { thread_key?: string } | null)?.thread_key ?? null }; },
   };
   const instances: Sessions[] = []; const dispatchers: Dispatcher[] = [];
-  const mcp = [{ name: 'im', url: 'http://127.0.0.1:4183/mcp', headers: { Authorization: 'Bearer fixture' } }];
   const start = () => {
-    const sessions = new Sessions(store, config, [harness], () => mcp);
+    const sessions = new Sessions(store, config, [harness]);
     const dispatcher = new Dispatcher(store, sessions); sessions.onReady = id => dispatcher.wake(id);
     instances.push(sessions); dispatchers.push(dispatcher);
     return { sessions, dispatcher };
@@ -93,7 +92,7 @@ function fixture(t: TestContext) {
     content: id, mentioned_agent_ids: [], quoted_message_id: null, created_at: Date.now(),
   } });
   const inbox = () => store.inbox('a', Number.MAX_SAFE_INTEGER, 100).messages;
-  return { root, config, store, harness, start, receive, inbox, opened, sent, recovered, mcp,
+  return { root, config, store, harness, start, receive, inbox, opened, sent, recovered,
     saves: () => saves, closes: () => closes,
     failRecovery: () => { recoveryFails = true; },
     emit: (event: SessionEvent) => { for (const listener of listeners) listener(event); } };
@@ -108,7 +107,6 @@ test('shared scheduling delegates configuration and resumes opaque native refere
   const original = f.store.session('a')!;
   assert.equal(original.harness, 'fixture'); assert.deepEqual(JSON.parse(original.config_json), { choice: 'one' });
   assert.equal(f.opened[0].sessionId, original.session_id);
-  assert.deepEqual(f.opened[0].mcpServers, f.mcp);
   assert.deepEqual(f.store.auth('a'), { token: { opened: 0 } }, 'the harness writes secrets through its scoped store');
   assert.equal(sessions.view('a').session.history, 'opaque:thread');
   assert.deepEqual(readdirSync(join(f.root, 'agents', 'a')).sort(), ['fixture-data', 'workspace']);

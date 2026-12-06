@@ -38,7 +38,7 @@ test('Pi harness owns native identity, preserves existing references and refuses
   assert.deepEqual(harness.info, { id: 'pi', label: 'Pi' });
   assert.throws(() => createPiHarness({ cliPath }), /只接受 cli_path/);
   const config = { agentId: 'a', root: cwd, cwd, sessionId: randomUUID(), settings: {}, systemPrompt: 'fixture prompt',
-    nativeRef: null, allowCreate: true, secrets, mcpServers: [] };
+    nativeRef: null, allowCreate: true, secrets };
   harness.prepare(config);
   assert(existsSync(join(cwd, 'pi-config')) && existsSync(join(cwd, 'sessions')), 'Pi owns its directories beneath the Agent root');
   const first = harness.createSession(config);

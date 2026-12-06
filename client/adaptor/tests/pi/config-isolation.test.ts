@@ -92,6 +92,10 @@ test('private Pi configuration gates dispatch, ignores host keys and isolates tw
     const dirs = piDirectories(prepareAgentDirectories(config, id));
     mkdirSync(dirs.pi_config_dir, { recursive: true, mode: 0o700 });
     writeFileSync(join(dirs.pi_config_dir, 'settings.json'), JSON.stringify({ retry: { enabled: false } }));
+    // Residual MCP configuration must be ignored now that Pi's MCP extension is not loaded.
+    writeFileSync(join(dirs.pi_config_dir, 'mcp.json'), JSON.stringify({
+      mcpServers: { starrychat: { type: 'http', url: 'http://127.0.0.1:9/mcp', exposure: 'direct', enabled: true } },
+    }));
     mkdirSync(join(dirs.cwd, '.pi'));
     writeFileSync(join(dirs.cwd, '.pi', 'settings.json'), JSON.stringify({ defaultProvider: 'deepseek', defaultModel: 'deepseek-v4-pro' }));
     await runtimeRequest(id, { provider: 'local-only', model: 'local-model', base_url: `http://127.0.0.1:${address.port}/v1`,
@@ -104,6 +108,11 @@ test('private Pi configuration gates dispatch, ignores host keys and isolates tw
   dispatcher.wake('b');
   await until(() => requests.length === 2 && sessions.view('a').status === 'idle' && sessions.view('b').status === 'idle', 'both model calls must settle');
   assert.deepEqual(requests.map(r => r.key).sort(), ['Bearer agent-a-$KEY', 'Bearer agent-b-key']);
+  for (const request of requests) {
+    const toolNames = (request.body.tools ?? []).map((tool: { function?: { name?: string } }) => tool.function?.name ?? '');
+    assert(!toolNames.some((name: string) => name.startsWith('mcp__') || name === 'codemode' || name === 'tool_search'), JSON.stringify(toolNames));
+  }
+  assert.equal((await fetch(`http://127.0.0.1:${httpAddress.port}/mcp`, { method: 'POST' })).status, 404);
   for (const id of ['a', 'b']) {
     const record = store.session(id)!; const saved = JSON.parse(record.config_json);
     assert.equal(saved.provider, undefined); assert.equal(saved.model, undefined);

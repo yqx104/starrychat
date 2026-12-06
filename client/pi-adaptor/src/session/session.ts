@@ -9,7 +9,6 @@ import type { NativeRef, PiSessionOptions, PiSessionState } from '../model/types
 import { readModelSelection, thinkingLevels, type ThinkingLevel } from '../config/selection.ts';
 import { runtimeSettings } from '../config/runtime.ts';
 import { validateSystemPrompt } from '../config/prompt.ts';
-import { configureMcp } from '../config/mcp.ts';
 import { isolatedEnvironment } from './environment.ts';
 import { locateSessionFile, validateSessionFile, readPersistedInputs } from './history.ts';
 
@@ -52,7 +51,6 @@ export class PiSession implements Session {
     if (!statSync(this.config.cwd).isDirectory()) throw new Error('Pi 工作目录不存在');
     this.locate();
     mkdirSync(this.config.agentDir, { recursive: true, mode: 0o700 });
-    configureMcp(this.config.agentDir, this.config.cwd, this.config.mcpServers ?? []);
     if (this.closed) throw new Error('Pi 会话已关闭');
     const settings = this.config.settings;
     mkdirSync(this.config.sessionDir, { recursive: true, mode: 0o700 });

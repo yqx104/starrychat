@@ -34,17 +34,17 @@ starrychat/
 | [IM 后端](server/backend/im/README.md) | Go 服务，用 MySQL 保存参与者、会话和消息，提供统一消息接口与消息事件。 |
 | [Trigger](server/backend/trigger/README.md) | 独立 Go 模块，接收 channel 消息并向订阅的 Agent 投递；首版来源为 IM 单聊和群聊。 |
 | [默认 Pi Agent](agents/pi/README.md) | 未修改的 Pi 上游源码与构建入口，通过原生 RPC 执行模型与工具并保存会话历史。 |
-| [客户端 Adaptor](client/adaptor/README.md) | 接入 IM Agent 并选择运行器，接收与持久化消息，管理主会话、派发与恢复，提供通用 IM MCP 工具；只包含与运行器无关的逻辑。 |
-| [运行器公共接口](client/adaptor/contracts/README.md) | 配置管理、私密数据句柄、会话、热更新、回执、事件、恢复核对和 MCP 连接契约，不依赖具体运行器。 |
-| [Pi 适配库](client/pi-adaptor/README.md) | 实现 Pi 运行器：通过公开 SDK 管理 Pi 私有配置、目录和凭据服务，封装原生 RPC、steer、事件与历史核对，负责 Pi 私有 MCP 接入。 |
+| [客户端 Adaptor](client/adaptor/README.md) | 接入 IM Agent 并选择运行器，接收与持久化消息，管理主会话、派发与恢复；只包含与运行器无关的逻辑。 |
+| [运行器公共接口](client/adaptor/contracts/README.md) | 配置管理、私密数据句柄、会话、热更新、回执、事件和恢复核对契约，不依赖具体运行器。 |
+| [Pi 适配库](client/pi-adaptor/README.md) | 实现 Pi 运行器：通过公开 SDK 管理 Pi 私有配置、目录和凭据服务，封装原生 RPC、steer、事件与历史核对。 |
 
 IM 只承担聊天职责。Trigger 承担触发和路由职责。Pi 的底层库留在默认 Agent 边界内，IM 和 Trigger 不依赖 Pi。
 
-每个 Agent 在接入时选择运行器（harness），之后不能更换；目前只注册了 Pi。每个 Agent 用同一个 `enabled` 同时控制连接和运行器实例，配置完整后打开独立的主 session。不同 IM 会话的输入汇入所属 Agent 的主 session，默认 steer。模型通过 `im_send_message` 显式发言，其他执行输出仍在本机展示；主子 session 与派活暂未实现。
+每个 Agent 在接入时选择运行器（harness），之后不能更换；目前只注册了 Pi。每个 Agent 用同一个 `enabled` 同时控制连接和运行器实例，配置完整后打开独立的主 session。不同 IM 会话的输入汇入所属 Agent 的主 session，默认 steer。执行输出在本机页面展示；Agent 主动调用 IM 的能力及主子 session、派活暂未接入。
 
 已配置本机脚本的环境可使用 `./localdeploy/start.sh` 按 Trigger → IM → IM Web → adaptor → adaptor Web 启动，`./localdeploy/stop.sh` 按相反顺序停止。默认 IM 页面为 `http://127.0.0.1:5173/`，客户端页面为 `http://127.0.0.1:5174/`；IM、Trigger、adaptor 后端分别监听 `4180`、`4182`、`4183`；MySQL 独立运行。脚本和私有配置不随仓库分发；直接启动命令见各模块 README。停止 adaptor 时需等待其管理的 Pi 进程退出。
 
-adaptor 在现有 HTTP 服务的 `/mcp` 提供通用 IM MCP 能力：身份查询、会话列表、会话详情及成员、参与者列表、消息分页和发送（支持引用与 @）。MCP 访问凭据绑定 IM Agent，由 adaptor 复用该 Agent 的 IM 登录态；adaptor 只向运行器传递连接信息，pi-adaptor 将其写入实例私有的 `mcp.json`，由 Pi 原生 MCP 客户端加载工具。查询读取 IM 完整历史，Trigger 继续负责新消息唤醒。skill + CLI 方案已废弃。Codex、Claude Code 等运行器以独立的适配包实现运行器公共接口后，在 adaptor 的注册入口和前端表单中登记即可；通用 MCP 服务不依赖任何运行器进程。
+Codex、Claude Code 等运行器以独立的适配包实现运行器公共接口后，在 adaptor 的注册入口和前端表单中登记即可。adaptor 当前不提供 IM MCP 入口，也不为 Pi 接入内置 MCP、codemode 或 tool-search 扩展。
 
 ## 首版触发范围
 
@@ -53,7 +53,7 @@ adaptor 在现有 HTTP 服务的 `/mcp` 提供通用 IM MCP 能力：身份查�
 - 群聊没有 @ 时，不自动唤起 Agent。
 - 全量感知不在首版范围内。
 
-Agent 可以通过 MCP 的 `mentioned_agent_ids` 显式 @ 其他 Agent；引用消息或正文中的 @文字不会替代此字段。当前每个 Agent 的单聊与群聊输入进入其唯一主会话；未来再扩展子会话和派活。
+IM 支持在消息的 `mentioned_agent_ids` 中显式 @ 其他 Agent；引用消息或正文中的 @文字不会替代此字段。当前每个 Agent 的单聊与群聊输入进入其唯一主会话；Agent 主动调用 IM 与子会话派活待后续设计。
 
 ## 当前状态
 

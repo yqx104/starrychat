@@ -21,6 +21,6 @@ npm run test:adaptor
 
 构建使用上游 `pi-ai` 的离线构建命令，校验已有模型目录数据，不重新生成受 Git 跟踪的模型源码。模型目录数据和 `dist/` 等生成物遵循上游 `.gitignore`。2026-12-04 已通过上游 `hydrate-model-data` 重新准备包括 MiniMax M4 在内的数据；升级后需重新准备数据，以匹配新版本的模型类型。构建快照只作为离线基线，不保证实时最新。
 
-运行入口为 `client/pi-adaptor/dist/session/rpc-entry.js`：由适配层通过公开 SDK 注入私有配置存储、凭据和提示词，再交给上游 `runRpcMode` 执行原生 RPC。适配层仅处理进程传输与项目配置，Agent 循环、工具、MCP 和历史由 Pi 实现。普通 Pi CLI 保持上游行为。
+运行入口为 `client/pi-adaptor/dist/session/rpc-entry.js`：由适配层通过公开 SDK 注入私有配置存储、凭据和提示词，再交给上游 `runRpcMode` 执行原生 RPC。适配层仅处理进程传输与项目配置，Agent 循环、工具和历史由 Pi 实现；adaptor 暂不加载 Pi 的内置 MCP、codemode 和 tool-search 扩展。普通 Pi CLI 保持上游行为。
 
-[adaptor](../../client/adaptor/README.md) 接收 Trigger 投递，通过 [pi-adaptor](../../client/pi-adaptor/README.md) 默认以 steer 提交到各 Agent 独立的 Pi 主会话。单聊和群聊共用所属 Agent 的主会话，Pi 通过通用 IM MCP 工具查询和发送消息。升级保留私有配置目录、会话 ID 和历史格式。自动化测试使用本地模拟模型与 IM，覆盖配置隔离、工具调用、MCP、插队及持久化恢复，不调用外部付费模型服务。
+[adaptor](../../client/adaptor/README.md) 接收 Trigger 投递，通过 [pi-adaptor](../../client/pi-adaptor/README.md) 默认以 steer 提交到各 Agent 独立的 Pi 主会话。单聊和群聊共用所属 Agent 的主会话；升级保留私有配置目录、会话 ID 和历史格式。自动化测试使用本地模拟模型与 IM，覆盖配置隔离、工具调用、插队及持久化恢复，不调用外部付费模型服务。

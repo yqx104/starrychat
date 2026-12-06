@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { APIError } from '../model/errors.ts';
-import { ConfigurationError, RestartRequiredError, errorMessage, type Harness, type HarnessContext, type McpConnection,
+import { ConfigurationError, RestartRequiredError, errorMessage, type Harness, type HarnessContext,
   type SecretStore, type Session, type SessionConfig, type SessionEvent, type SessionState, type StoredConfiguration } from '@starrychat/adaptor-contracts';
 import type { Config } from '../config/config.ts';
 import { Store } from '../repository/store.ts';
@@ -18,7 +18,6 @@ export class Sessions {
   private store: Store;
   private config: Config;
   private harnesses: readonly Harness[];
-  private mcpServers: (agentId: string) => McpConnection[];
   private runtimes = new Map<string, Runtime>();
   private operations = new Map<string, Promise<void>>();
   private events = new Map<string, DisplayEvent[]>();
@@ -28,9 +27,8 @@ export class Sessions {
   onReady: (agentId: string) => void = () => {};
   readonly eventEpoch = randomUUID();
 
-  constructor(store: Store, config: Config, harnesses: readonly Harness[],
-    mcpServers: (agentId: string) => McpConnection[] = () => []) {
-    this.store = store; this.config = config; this.harnesses = harnesses; this.mcpServers = mcpServers;
+  constructor(store: Store, config: Config, harnesses: readonly Harness[]) {
+    this.store = store; this.config = config; this.harnesses = harnesses;
   }
 
   private requireAgent(agentId: string) {
@@ -253,7 +251,7 @@ export class Sessions {
         const harness = this.harness(record.harness);
         const config = this.sessionConfig(record);
         harness.validateSession(config);
-        const session = harness.createSession({ ...config, secrets: this.secrets(agentId, runtime), mcpServers: this.mcpServers(agentId) });
+        const session = harness.createSession({ ...config, secrets: this.secrets(agentId, runtime) });
         runtime.session = session;
         const saveReference = (ref: unknown) => {
           this.store.nativeRef(record.session_id, ref);
