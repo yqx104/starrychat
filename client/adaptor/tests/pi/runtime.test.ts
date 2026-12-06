@@ -42,11 +42,29 @@ function setup(t: TestContext) {
   const connections = new Connections(store, config, id => dispatcher.wake(id));
   t.after(async () => { connections.close(); dispatcher.stop(); await sessions.close(); await dispatcher.drain(); store.close(); rmSync(directory, { recursive: true, force: true }); });
   const add = (id: string, fixture = {}) => {
-    const { cwd, pi_config_dir } = piDirectories(prepareAgentDirectories(config, id));
+    const { cwd } = piDirectories(prepareAgentDirectories(config, id));
     writeFileSync(join(cwd, 'fixture.json'), JSON.stringify(fixture));
+    if (!store.provider('fixture')) {
+      store.createProvider({
+        provider_id: 'fixture',
+        base_url: 'http://127.0.0.1:9/v1',
+        api: 'openai-completions',
+        models: [{ id: 'fixture' }],
+        auth: { type: 'api_key', key: 'fixture-key' },
+      });
+    }
+    if (!store.provider('other')) {
+      store.createProvider({
+        provider_id: 'other',
+        base_url: 'http://127.0.0.1:9/v1',
+        api: 'openai-completions',
+        models: [{ id: 'second' }],
+        auth: { type: 'api_key', key: 'other-key' },
+      });
+    }
     store.add({ agent_id: id, username: id, name: id, token: 'private-im-token', expires_at: Date.now() + 3600000 }, 'pi', cwd);
     store.configure(id, { settings: { settings: { defaultProvider: 'fixture', defaultModel: 'fixture' }, models: {} },
-      auth: {}, systemPrompt: 'fixture prompt' });
+      providers: store.providers(), systemPrompt: 'fixture prompt' });
     return cwd;
   };
   const inputs = (id: string) => store.inbox(id, Number.MAX_SAFE_INTEGER, 100).messages;
@@ -241,7 +259,7 @@ test('runtime HTTP hot switches a busy session and persists effective state with
   const update = fetch(url, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(hotSelection) });
   await until(() => f.commands('a').some(command => command.type === 'set_model'));
   const rotated = { type: 'oauth', access: 'rotated-access', refresh: 'rotated-refresh', expires: Date.now() + 3600000 };
-  f.store.credential('a', 'other', rotated);
+  f.store.setProviderAuth('other', rotated);
   const response = await update; const result = await response.json() as any;
   assert.equal(response.status, 200, JSON.stringify(result));
   assert.deepEqual(result.model, { provider: 'other', id: 'second' }); assert.equal(result.thinking_level, 'low');
@@ -249,9 +267,9 @@ test('runtime HTTP hot switches a busy session and persists effective state with
   assert.deepEqual(result.session, reference);
   assert.equal(new Set(f.commands('a').map(command => command.pid)).size, 1);
   const saved = f.store.configuration('a');
-  assert.deepEqual(saved.auth.other, rotated); assert.equal(saved.systemPrompt, configuration.systemPrompt);
-  assert.deepEqual(saved.settings, { ...(configuration.settings as any), settings: { ...(configuration.settings as any).settings,
-    defaultProvider: 'other', defaultModel: 'second', defaultThinkingLevel: 'low' } });
+  assert.deepEqual(f.store.providerAuthSnapshot().other, rotated); assert.equal(saved.systemPrompt, configuration.systemPrompt);
+  assert.deepEqual(saved.settings, { settings: { ...(configuration.settings as any).settings,
+    defaultProvider: 'other', defaultModel: 'second', defaultThinkingLevel: 'low' }, models: {} });
   assert.equal((await (await fetch(url)).json() as any).config.thinking_level, 'low');
   f.store.enable('a', false); await f.sessions.reconcile('a');
   f.store.enable('a', true); await f.sessions.reconcile('a');
@@ -266,7 +284,7 @@ test('hot updates reject new models and other fields, and concurrent saves follo
     { provider: 'new', model: 'new' }, { provider: '', model: '' }, { provider: 'fixture' }, { thinking_level: 'invalid' }, {},
     ...Object.entries({ system_prompt: 'new prompt', base_url: '', api: '', api_key: 'secret', clear_api_key: true })
       .map(([key, value]) => ({ ...hotSelection.config, [key]: value })),
-  ]) await assert.rejects(f.sessions.configure('a', { config }), /运行中|同时填写|思考强度无效/);
+  ]) await assert.rejects(f.sessions.configure('a', { config }), /运行中|同时填写|思考强度无效|凭据管理/);
   assert.deepEqual(f.store.configuration('a'), before); assert(f.sessions.current('a'));
   assert(!f.commands('a').some(command => command.type.startsWith('set_')));
   await Promise.all([

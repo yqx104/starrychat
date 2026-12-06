@@ -85,15 +85,19 @@ export class Sessions {
     this.harness(record.harness).validateSession(this.sessionConfig(record));
   }
 
-  // Each instance gets its own handle, so a closed child can no longer reach the Agent's secrets.
-  private secrets(agentId: string, runtime: Runtime): SecretStore {
+  // Each instance gets its own handle, so a closed child can no longer reach stored secrets.
+  private secrets(runtime: Runtime): SecretStore {
     let revoked = false;
     runtime.revokeSecrets = () => { revoked = true; };
     const check = () => { if (revoked) throw new Error('运行实例已关闭，凭据不可访问'); };
     return {
-      snapshot: () => { check(); return this.store.auth(agentId); },
-      set: (key, value) => { check(); this.store.credential(agentId, key, value); },
+      snapshot: () => { check(); return this.store.providerAuthSnapshot(); },
+      set: (key, value) => { check(); this.store.setProviderAuth(key, value); },
     };
+  }
+
+  liveProvider(agentId: string): string | null {
+    return this.runtimes.get(agentId)?.state?.model?.provider ?? null;
   }
 
   runtimeConfig(agentId: string) {
@@ -251,7 +255,11 @@ export class Sessions {
         const harness = this.harness(record.harness);
         const config = this.sessionConfig(record);
         harness.validateSession(config);
-        const session = harness.createSession({ ...config, secrets: this.secrets(agentId, runtime) });
+        const session = harness.createSession({
+          ...config,
+          secrets: this.secrets(runtime),
+          providers: this.store.providers(),
+        });
         runtime.session = session;
         const saveReference = (ref: unknown) => {
           this.store.nativeRef(record.session_id, ref);

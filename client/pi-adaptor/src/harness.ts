@@ -4,7 +4,9 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Harness, SessionConfig } from '@starrychat/adaptor-contracts';
 import { PiSession } from './session/session.ts';
+import { readBuiltinProviders } from './config/models.ts';
 import { piDirectories, piSessionDir, piSettings, readRuntimeConfig, runtimeSettings, saveRuntimeConfig } from './config/runtime.ts';
+import { readModelSelection } from './config/selection.ts';
 import { parseNativeRef } from './session/history.ts';
 
 export const defaultPiCliPath = fileURLToPath(new URL('../dist/session/rpc-entry.js', import.meta.url));
@@ -51,7 +53,7 @@ export function createPiHarness(options?: unknown, relativeTo = process.cwd()): 
         ref = { session_id: randomUUID(), session_file: null };
       }
       return new PiSession({ cliPath: executable, cwd: config.cwd, sessionDir: piSessionDir(config, config.sessionId),
-        settings: piSettings(config.settings), agentDir: piDirectories(config).pi_config_dir,
+        settings: piSettings(config.settings), providers: config.providers, agentDir: piDirectories(config).pi_config_dir,
         systemPrompt: config.systemPrompt, secrets: config.secrets,
         nativeRef: ref, allowCreate: config.allowCreate });
     },
@@ -59,5 +61,14 @@ export function createPiHarness(options?: unknown, relativeTo = process.cwd()): 
       try { return { history: parseNativeRef(nativeRef)?.session_file ?? null }; }
       catch { return { history: null }; }
     },
+    selectedProvider(settings) {
+      try {
+        const parsed = piSettings(settings);
+        return readModelSelection(parsed.settings as Record<string, unknown>).provider ?? null;
+      } catch {
+        return null;
+      }
+    },
+    builtinProviders: readBuiltinProviders,
   };
 }

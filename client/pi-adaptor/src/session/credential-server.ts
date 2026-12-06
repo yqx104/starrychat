@@ -3,7 +3,16 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { SecretStore } from '@starrychat/adaptor-contracts';
 import type { CredentialConnection } from '../model/types.ts';
 
-interface Lease { id: string; timer: NodeJS.Timeout; done: Promise<void>; release(): void }
+interface Lease {
+  id: string;
+  owner: CredentialServer;
+  timer: NodeJS.Timeout;
+  done: Promise<void>;
+  release(): void;
+}
+
+// Process-wide per-provider leases prevent concurrent OAuth rotations across Agents sharing one provider.
+const sharedLocks = new Map<string, Lease>();
 
 class RequestError extends Error {
   status: number;
@@ -31,9 +40,8 @@ function json(response: ServerResponse, status: number, value: unknown) {
   response.end(JSON.stringify(value));
 }
 
-// One loopback capability per Pi child for its public CredentialStore. It reaches only this Agent's
-// auth entries through the adaptor's SecretStore; a provider lease covers the complete OAuth
-// read/refresh/write operation without holding a database transaction.
+// One loopback capability per Pi child for its public CredentialStore. Provider leases are shared
+// across instances in the process so concurrent OAuth refreshes serialize cleanly.
 export class CredentialServer {
   private secrets: SecretStore;
   private token = randomBytes(32).toString('hex');
@@ -41,7 +49,7 @@ export class CredentialServer {
   private listening?: Promise<CredentialConnection>;
   private active = true;
   private closing = false;
-  private locks = new Map<string, Lease>();
+  private ownedLocks = new Map<string, Lease>();
 
   constructor(secrets: SecretStore) { this.secrets = secrets; }
 
@@ -65,6 +73,13 @@ export class CredentialServer {
     return this.active && supplied.length === expected.length && timingSafeEqual(supplied, expected);
   }
 
+  private releaseLock(provider: string, lease: Lease) {
+    clearTimeout(lease.timer);
+    if (sharedLocks.get(provider) === lease) sharedLocks.delete(provider);
+    if (this.ownedLocks.get(provider) === lease) this.ownedLocks.delete(provider);
+    lease.release();
+  }
+
   private async handle(request: IncomingMessage, response: ServerResponse) {
     try {
       if (request.method !== 'POST' || request.url !== '/credentials' || request.headers.origin) throw new RequestError(403);
@@ -82,22 +97,23 @@ export class CredentialServer {
       }
       if (input.action === 'read') return json(response, 200, { credential: this.secrets.snapshot()[provider] ?? null });
       if (input.action === 'begin') {
-        if (this.locks.has(provider)) throw new RequestError(409);
+        if (sharedLocks.has(provider)) throw new RequestError(409);
         let release!: () => void;
         const done = new Promise<void>(resolve => { release = resolve; });
-        const lease: Lease = { id: randomUUID(), done, release, timer: setTimeout(() => this.invalidate(), 30000) };
+        const lease: Lease = { id: randomUUID(), owner: this, done, release, timer: setTimeout(() => this.invalidate(), 30000) };
         lease.timer.unref();
-        this.locks.set(provider, lease);
+        sharedLocks.set(provider, lease);
+        this.ownedLocks.set(provider, lease);
         return json(response, 200, { lease: lease.id, credential: this.secrets.snapshot()[provider] ?? null });
       }
-      const lease = this.locks.get(provider);
+      const lease = this.ownedLocks.get(provider);
       if (!lease || input.lease !== lease.id) throw new RequestError(409);
       if (input.action === 'commit') {
         const value = input.credential;
         if (value !== null && !validCredential(value)) throw new RequestError(400);
         this.secrets.set(provider, value ?? undefined);
       } else if (input.action !== 'release') throw new RequestError(400);
-      clearTimeout(lease.timer); this.locks.delete(provider); lease.release();
+      this.releaseLock(provider, lease);
       json(response, 200, { ok: true });
     } catch (error) {
       json(response, error instanceof RequestError ? error.status : 500, { error: '凭据操作失败' });
@@ -106,15 +122,14 @@ export class CredentialServer {
 
   private invalidate() {
     this.active = false;
-    for (const lease of this.locks.values()) { clearTimeout(lease.timer); lease.release(); }
-    this.locks.clear();
+    for (const [provider, lease] of [...this.ownedLocks.entries()]) this.releaseLock(provider, lease);
   }
 
   // Let an already rotated refresh token reach the store before the child is terminated.
   async revoke() {
     if (!this.active) return;
     this.closing = true;
-    await Promise.all([...this.locks.values()].map(lease => lease.done));
+    await Promise.all([...this.ownedLocks.values()].map(lease => lease.done));
     this.invalidate();
   }
 

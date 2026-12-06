@@ -2,12 +2,20 @@ import { createServer } from 'node:http';
 import type { Config } from '../config/config.ts';
 import { APIError } from '../model/errors.ts';
 import { Agents } from '../service/agents.ts';
+import { Providers } from '../service/providers.ts';
 import { Sessions } from '../service/sessions.ts';
 import { handleAgents } from './agents.ts';
+import { handleProviders } from './providers.ts';
 import { handleSessions } from './sessions.ts';
 import { json } from './json.ts';
 
-export function createApp(config: Config, agents: Agents, sessions: Sessions, checkHealth: () => void) {
+export function createApp(
+  config: Config,
+  agents: Agents,
+  sessions: Sessions,
+  checkHealth: () => void,
+  providers?: Providers,
+) {
   const server = createServer(async (request, response) => {
     try {
       if (request.headers.origin && new URL(request.headers.origin).host !== request.headers.host) {
@@ -20,6 +28,7 @@ export function createApp(config: Config, agents: Agents, sessions: Sessions, ch
       if (request.method === 'GET' && url.pathname === '/config') {
         json(response, 200, { adaptor_id: config.adaptor_id, im_base_url: config.im_base_url, trigger_ws_url: config.trigger_ws_url }); return;
       }
+      if (providers && await handleProviders(request, response, url, providers)) return;
       if (await handleSessions(request, response, url, sessions)) return;
       if (await handleAgents(request, response, url, agents)) return;
       throw new APIError(404, 'NOT_FOUND', '接口不存在');

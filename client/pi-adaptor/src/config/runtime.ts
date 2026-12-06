@@ -26,8 +26,8 @@ export function piSettings(value: unknown): PiSettings {
 export function runtimeSettings(value: unknown): ModelConfiguration {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new ConfigurationError('config 必须为对象');
   const input = value as Record<string, unknown>;
-  if (Object.keys(input).some(key => !['provider', 'model', 'thinking_level', 'base_url', 'api', 'api_key', 'clear_api_key', 'system_prompt'].includes(key))) {
-    throw new ConfigurationError('只接受模型、思考强度、接口、API Key 和系统提示词配置；目录与扩展由程序管理');
+  if (Object.keys(input).some(key => !['provider', 'model', 'thinking_level', 'system_prompt'].includes(key))) {
+    throw new ConfigurationError('只接受 Provider、Model、思考强度和系统提示词配置；接口与密钥请在凭据管理中维护');
   }
   const settings: ModelConfiguration = {};
   if (input.provider !== undefined || input.model !== undefined) {
@@ -36,22 +36,9 @@ export function runtimeSettings(value: unknown): ModelConfiguration {
     }
     settings.provider = input.provider.trim(); settings.model = input.model.trim();
   }
-  for (const key of ['base_url', 'api', 'api_key'] as const) {
-    if (input[key] !== undefined) {
-      if (typeof input[key] !== 'string') throw new ConfigurationError('接口和密钥配置必须为字符串');
-      settings[key] = input[key].trim();
-    }
-  }
   if (input.thinking_level !== undefined) {
     if (!thinkingLevels.includes(input.thinking_level as ThinkingLevel)) throw new ConfigurationError('思考强度无效');
     settings.thinking_level = input.thinking_level as ThinkingLevel;
-  }
-  if (input.clear_api_key !== undefined) {
-    if (typeof input.clear_api_key !== 'boolean') throw new ConfigurationError('clear_api_key 必须为布尔值');
-    settings.clear_api_key = input.clear_api_key;
-  }
-  if (!settings.provider && (settings.base_url || settings.api || settings.api_key || settings.clear_api_key)) {
-    throw new ConfigurationError('请先填写 Provider 和 Model');
   }
   if (input.system_prompt !== undefined) settings.system_prompt = validateSystemPrompt(input.system_prompt);
   return settings;
@@ -60,8 +47,13 @@ export function runtimeSettings(value: unknown): ModelConfiguration {
 export function readRuntimeConfig(_context: HarnessContext, stored: StoredConfiguration): ConfigView {
   const config = piSettings(stored.settings);
   let selection: ModelSelection = {}; let modelOptions: ProviderOption[] = []; let configurationIssue: string | null = null;
-  try { selection = readModelSelection(config.settings as Record<string, unknown>); modelOptions = readModelOptions(config.models, stored.auth); }
-  catch (error) { configurationIssue = errorMessage(error); }
+  try {
+    selection = readModelSelection(config.settings as Record<string, unknown>);
+    modelOptions = readModelOptions(stored.providers);
+    if (selection.provider && !modelOptions.some(option => option.id === selection.provider)) {
+      configurationIssue = `已选 Provider（${selection.provider}）未在凭据管理中注册`;
+    }
+  } catch (error) { configurationIssue = errorMessage(error); }
   try { validateSystemPrompt(stored.systemPrompt); }
   catch (error) { configurationIssue ??= errorMessage(error); }
   return { config: { ...selection, system_prompt: stored.systemPrompt ?? '' },
@@ -72,6 +64,6 @@ export function saveRuntimeConfig(_context: HarnessContext, input: unknown, stor
   const previous = piSettings(stored.settings);
   const modelConfig = runtimeSettings(input);
   const systemPrompt = validateSystemPrompt(modelConfig.system_prompt ?? stored.systemPrompt);
-  const next = saveModelConfiguration(previous, stored.auth, modelConfig);
-  return { settings: next.config, auth: next.auth, systemPrompt };
+  const next = saveModelConfiguration(previous, stored.providers, modelConfig);
+  return { settings: next, providers: stored.providers, systemPrompt };
 }

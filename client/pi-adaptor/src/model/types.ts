@@ -1,4 +1,4 @@
-import type { SecretStore, SessionState } from '@starrychat/adaptor-contracts';
+import type { ProviderCredentialRecord, SecretStore, SessionState } from '@starrychat/adaptor-contracts';
 import type { SettingsManager } from '@earendil-works/pi-coding-agent';
 
 export interface NativeRef { session_id: string; session_file: string | null }
@@ -10,6 +10,7 @@ export interface RuntimeBootstrap {
 }
 export interface PiSessionOptions {
   cliPath: string; cwd: string; sessionDir: string; agentDir: string; settings: PiSettings;
+  providers?: ProviderCredentialRecord[];
   systemPrompt: string | null; secrets: SecretStore;
   nativeRef: NativeRef; allowCreate: boolean;
 }

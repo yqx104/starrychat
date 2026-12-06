@@ -4,36 +4,14 @@ import type { RuntimeDetails } from '../../../api/types';
 import { Modal } from '../../../components/Modal';
 import { SystemPromptField, systemPromptError } from '../SystemPromptField';
 import type { ConfigDialogProps } from '../types';
-import type { PiConfig, PiConfigInput, PiOptions, ProviderOption, ThinkingLevel } from './types';
-
-const protocols = [
-  ['openai-completions', 'OpenAI Chat Completions'],
-  ['openai-responses', 'OpenAI Responses'],
-  ['anthropic-messages', 'Anthropic Messages'],
-  ['google-generative-ai', 'Google Generative AI'],
-];
-function defaults(option: ProviderOption | undefined, model: string) {
-  const selected = option?.models.find((value) => value.id === model);
-  const urls = new Set(option?.models.map((value) => value.base_url));
-  const apis = new Set(option?.models.map((value) => value.api));
-  return {
-    baseUrl: selected?.base_url || option?.base_url || (urls.size === 1 ? [...urls][0] : '') || '',
-    apiType: selected?.api || option?.api || (apis.size === 1 ? [...apis][0] : '') || '',
-  };
-}
+import type { PiConfig, PiConfigInput, PiOptions, ThinkingLevel } from './types';
 
 export function PiConfigDialog({ agentId, onSaved, onClose }: ConfigDialogProps) {
   const [data, setData] = useState<RuntimeDetails<PiConfig, PiOptions>>();
   const [provider, setProvider] = useState('');
   const [model, setModel] = useState('');
-  const [baseUrl, setBaseUrl] = useState('');
-  const [apiType, setApiType] = useState('');
-  const [apiKey, setApiKey] = useState('');
-  const [clearKey, setClearKey] = useState(false);
   const [thinkingLevel, setThinkingLevel] = useState<ThinkingLevel>('medium');
   const [promptText, setPromptText] = useState('');
-  const [urlEdited, setUrlEdited] = useState(false);
-  const [apiEdited, setApiEdited] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -43,17 +21,10 @@ export function PiConfigDialog({ agentId, onSaved, onClose }: ConfigDialogProps)
       .then((value) => {
         if (controller.signal.aborted) return;
         setData(value);
-        const config = value.config;
-        setProvider(config.provider ?? '');
-        setModel(config.model ?? '');
-        setThinkingLevel(config.thinking_level);
-        setPromptText(config.system_prompt);
-        const preset = defaults(
-          value.options.model_options.find((option) => option.id === config.provider),
-          config.model ?? '',
-        );
-        setBaseUrl(preset.baseUrl);
-        setApiType(preset.apiType);
+        setProvider(value.config.provider ?? '');
+        setModel(value.config.model ?? '');
+        setThinkingLevel(value.config.thinking_level);
+        setPromptText(value.config.system_prompt);
         if (value.configuration_issue) setError(value.configuration_issue);
       })
       .catch(() => {
@@ -62,37 +33,17 @@ export function PiConfigDialog({ agentId, onSaved, onClose }: ConfigDialogProps)
     return () => controller.abort();
   }, [agentId]);
 
-  const selectedProvider = data?.options.model_options.find(
-    (option) => option.id === provider.trim(),
-  );
-  const selectedModel = selectedProvider?.models.find((option) => option.id === model.trim());
   const hotUpdate = data?.live === true;
+  const registeredProviders = data?.options.model_options ?? [];
   const availableModels = data?.options.available_models ?? [];
-  const hasFields = !!(provider || model || baseUrl || apiType || apiKey || clearKey);
+  const liveProviders = [...new Set(availableModels.map((option) => option.provider))];
+  const selectedProvider = registeredProviders.find((option) => option.id === provider.trim());
+
   function changeProvider(value: string) {
     setProvider(value);
     setModel('');
-    setApiKey('');
-    setClearKey(false);
-    setUrlEdited(false);
-    setApiEdited(false);
-    const preset = defaults(
-      data?.options.model_options.find((option) => option.id === value.trim()),
-      '',
-    );
-    setBaseUrl(preset.baseUrl);
-    setApiType(preset.apiType);
   }
-  function changeModel(value: string) {
-    setModel(value);
-    const preset = defaults(selectedProvider, value.trim());
-    if (!urlEdited) setBaseUrl(preset.baseUrl);
-    if (
-      !apiEdited ||
-      selectedProvider?.models.find((option) => option.id === value.trim())?.builtin
-    )
-      setApiType(preset.apiType);
-  }
+
   async function save(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
@@ -104,24 +55,13 @@ export function PiConfigDialog({ agentId, onSaved, onClose }: ConfigDialogProps)
       const config: PiConfigInput = hotUpdate
         ? selection
         : {
-            provider,
-            model,
-            ...(provider || model
-              ? {
-                  base_url: baseUrl,
-                  api: apiType,
-                  ...(apiKey.trim() ? { api_key: apiKey } : {}),
-                  ...(clearKey ? { clear_api_key: true } : {}),
-                }
-              : {}),
+            ...selection,
             system_prompt: promptText,
-            thinking_level: thinkingLevel,
           };
       const state = await updateRuntime(agentId, { config: { ...config } });
-      setApiKey('');
       onSaved(state);
-    } catch (error) {
-      setError(error instanceof Error ? error.message : '配置保存失败');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '配置保存失败');
       if (hotUpdate) {
         try {
           const value = await getRuntime<PiConfig, PiOptions>(agentId);
@@ -140,112 +80,42 @@ export function PiConfigDialog({ agentId, onSaved, onClose }: ConfigDialogProps)
 
   return (
     <Modal titleId="runtime-title" title="Pi 运行配置" className="runtime-dialog">
-      {hotUpdate && <p>运行中可切换已有模型和思考强度；其他配置请停用后修改。</p>}
+      {hotUpdate ? (
+        <p>运行中可切换已有模型和思考强度；修改系统提示词或清空模型请先停用 Agent。</p>
+      ) : (
+        <p>仅可选择已在左侧「凭据管理」中注册的 Provider；接口地址与密钥统一在凭据管理维护。</p>
+      )}
+      {data && !hotUpdate && registeredProviders.length === 0 && (
+        <div className="notice warning">
+          尚未注册任何 Provider 凭据，请先前往左侧「凭据管理」新增凭据。
+        </div>
+      )}
       <form onSubmit={save} autoComplete="off">
         <fieldset disabled={busy || !data} className="runtime-fields">
           <label htmlFor="runtime-provider">Provider</label>
-          {hotUpdate ? (
-            <select
-              id="runtime-provider"
-              required
-              autoFocus
-              value={provider}
-              onChange={(event) => changeProvider(event.target.value)}
-            >
-              <option value="">请选择 Provider</option>
-              {[...new Set(availableModels.map((option) => option.provider))].map((value) => (
+          <select
+            id="runtime-provider"
+            required={hotUpdate}
+            autoFocus
+            value={provider}
+            onChange={(event) => changeProvider(event.target.value)}
+          >
+            <option value="">{hotUpdate ? '请选择 Provider' : '未选择（清空）'}</option>
+            {(hotUpdate ? liveProviders : registeredProviders.map((option) => option.id)).map(
+              (value) => (
                 <option key={value} value={value}>
                   {value}
                 </option>
-              ))}
-            </select>
-          ) : (
-            <input
-              id="runtime-provider"
-              list="runtime-providers"
-              required={hasFields}
-              autoFocus
-              value={provider}
-              onChange={(event) => changeProvider(event.target.value)}
-              placeholder="选择或输入服务标识"
-            />
-          )}
-          <datalist id="runtime-providers">
-            {data?.options.model_options.map((option) => (
-              <option key={option.id} value={option.id} />
-            ))}
-          </datalist>
-          <label htmlFor="runtime-base-url">接口地址（Base URL）</label>
-          <input
-            id="runtime-base-url"
-            type="url"
-            disabled={hotUpdate}
-            required={!!provider && !!model && !selectedModel?.builtin}
-            value={baseUrl}
-            onChange={(event) => {
-              setBaseUrl(event.target.value);
-              setUrlEdited(true);
-            }}
-            placeholder="例如 https://api.example.com/v1"
-          />
-          <label htmlFor="runtime-api-key">
-            API Key{' '}
-            <span className="credential-status">
-              {selectedProvider?.has_api_key ? '已配置' : '未配置'}
-            </span>
-          </label>
-          <input
-            id="runtime-api-key"
-            type="password"
-            autoComplete="new-password"
-            value={apiKey}
-            disabled={hotUpdate || clearKey}
-            onChange={(event) => setApiKey(event.target.value)}
-            placeholder={
-              selectedProvider?.has_api_key
-                ? '留空保留已有 Key；填写则替换'
-                : '输入此 Agent 使用的 API Key'
-            }
-          />
-          {selectedProvider?.has_oauth && (
-            <small className="field-hint">
-              已保存 OAuth 认证；填写 API Key 将替换该 Provider 的 OAuth。
-            </small>
-          )}
-          {selectedProvider?.has_api_key && (
-            <label className="clear-key">
-              <input
-                type="checkbox"
-                checked={clearKey}
-                disabled={hotUpdate || !!apiKey.trim()}
-                onChange={(event) => setClearKey(event.target.checked)}
-              />
-              保存时清除这个 Provider 的 API Key
-            </label>
-          )}
-          <label htmlFor="runtime-api">
-            接口类型{selectedModel?.builtin ? '（内置模型自动确定）' : ''}
-          </label>
-          <select
-            id="runtime-api"
-            value={apiType}
-            disabled={hotUpdate || !!selectedModel?.builtin}
-            required={!!provider && !!model && !selectedModel?.builtin}
-            onChange={(event) => {
-              setApiType(event.target.value);
-              setApiEdited(true);
-            }}
-          >
-            <option value="">请选择接口协议</option>
-            {protocols.map(([value, name]) => (
-              <option key={value} value={value}>
-                {name}
-              </option>
-            ))}
-            {apiType && !protocols.some(([value]) => value === apiType) && (
-              <option value={apiType}>{apiType}</option>
+              ),
             )}
+            {provider &&
+              !(hotUpdate
+                ? liveProviders.includes(provider)
+                : registeredProviders.some((option) => option.id === provider)) && (
+                <option value={provider}>{provider}（未注册）</option>
+              )}
           </select>
+
           <div className="model-fields">
             <div>
               <label htmlFor="runtime-model">Model</label>
@@ -254,7 +124,7 @@ export function PiConfigDialog({ agentId, onSaved, onClose }: ConfigDialogProps)
                   id="runtime-model"
                   required
                   value={model}
-                  onChange={(event) => changeModel(event.target.value)}
+                  onChange={(event) => setModel(event.target.value)}
                 >
                   <option value="">请选择 Model</option>
                   {availableModels
@@ -266,22 +136,25 @@ export function PiConfigDialog({ agentId, onSaved, onClose }: ConfigDialogProps)
                     ))}
                 </select>
               ) : (
-                <input
-                  id="runtime-model"
-                  list="runtime-models"
-                  required={hasFields}
-                  value={model}
-                  onChange={(event) => changeModel(event.target.value)}
-                  placeholder="准确的模型 ID"
-                />
+                <>
+                  <input
+                    id="runtime-model"
+                    list="runtime-models"
+                    required={!!provider}
+                    disabled={!provider}
+                    value={model}
+                    onChange={(event) => setModel(event.target.value)}
+                    placeholder={provider ? '选择或输入准确的模型 ID' : '请先选择 Provider'}
+                  />
+                  <datalist id="runtime-models">
+                    {selectedProvider?.models.map((option) => (
+                      <option key={option.id} value={option.id}>
+                        {option.name}
+                      </option>
+                    ))}
+                  </datalist>
+                </>
               )}
-              <datalist id="runtime-models">
-                {selectedProvider?.models.map((option) => (
-                  <option key={option.id} value={option.id}>
-                    {option.name}
-                  </option>
-                ))}
-              </datalist>
             </div>
             <div>
               <label htmlFor="runtime-thinking">思考强度</label>
@@ -298,25 +171,21 @@ export function PiConfigDialog({ agentId, onSaved, onClose }: ConfigDialogProps)
               </select>
             </div>
           </div>
+
           <SystemPromptField value={promptText} disabled={hotUpdate} onChange={setPromptText} />
         </fieldset>
+
         {error && (
           <div role="alert" className="form-error">
             {error}
           </div>
         )}
+
         <div className="dialog-actions">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => {
-              setApiKey('');
-              onClose();
-            }}
-          >
+          <button type="button" disabled={busy} onClick={onClose}>
             取消
           </button>
-          <button className="primary" disabled={busy || !data}>
+          <button type="submit" className="primary" disabled={busy || !data}>
             {busy ? (hotUpdate ? '应用中…' : '检查中…') : hotUpdate ? '保存并应用' : '保存并检查'}
           </button>
         </div>

@@ -34,6 +34,42 @@ export interface HarnessInfo {
   id: string;
   label: string;
 }
+export interface ProviderModelDefinition {
+  id: string;
+  name?: string;
+}
+export interface ProviderAgentRef {
+  agent_id: string;
+  name: string;
+  username: string;
+}
+export interface ProviderCredential {
+  provider_id: string;
+  builtin: boolean;
+  base_url: string;
+  api: string;
+  models: ProviderModelDefinition[];
+  has_api_key: boolean;
+  has_oauth: boolean;
+  used_by: ProviderAgentRef[];
+  created_at: number;
+  updated_at: number;
+}
+export interface BuiltinProviderSummary {
+  id: string;
+  base_url: string;
+  api: string;
+  models: { id: string; name: string; api: string; base_url: string }[];
+}
+export interface ProtocolOption {
+  id: string;
+  label: string;
+}
+export interface ProviderListResponse {
+  providers: ProviderCredential[];
+  builtin_providers: BuiltinProviderSummary[];
+  protocols: ProtocolOption[];
+}
 // `config` and `options` belong to the harness and are read by its own configuration form.
 export interface RuntimeDetails<
   TConfig = Record<string, unknown>,

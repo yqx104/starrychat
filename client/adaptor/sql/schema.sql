@@ -9,6 +9,16 @@ CREATE TABLE agents (
     updated_at INTEGER NOT NULL
 );
 
+CREATE TABLE provider_credentials (
+    provider_id TEXT PRIMARY KEY NOT NULL,
+    base_url TEXT NOT NULL DEFAULT '',
+    api TEXT NOT NULL DEFAULT '',
+    models_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(models_json) AND json_type(models_json) = 'array'),
+    auth_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(auth_json) AND json_type(auth_json) = 'object'),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
 CREATE TABLE inbox (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     agent_id TEXT NOT NULL REFERENCES agents(agent_id),
@@ -29,7 +39,6 @@ CREATE TABLE main_session (
     harness TEXT NOT NULL,
     cwd TEXT NOT NULL,
     config_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(config_json) AND json_type(config_json) = 'object'),
-    auth_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(auth_json) AND json_type(auth_json) = 'object'),
     -- NULL means not configured, never Pi's default prompt. Limit UTF-8 bytes, not characters.
     system_prompt TEXT DEFAULT NULL CHECK (system_prompt IS NULL OR
       (typeof(system_prompt) = 'text' AND length(CAST(system_prompt AS BLOB)) <= 1048576

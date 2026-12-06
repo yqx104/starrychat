@@ -14,6 +14,7 @@ export interface ModelOption {
 }
 export interface ProviderOption {
   id: string;
+  builtin?: boolean;
   base_url: string;
   api: string;
   has_api_key: boolean;
@@ -28,10 +29,6 @@ export interface PiOptions {
 export interface PiConfigInput {
   provider: string;
   model: string;
-  base_url?: string;
-  api?: string;
-  api_key?: string;
-  clear_api_key?: boolean;
   system_prompt?: string;
   thinking_level: ThinkingLevel;
 }

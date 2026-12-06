@@ -84,6 +84,24 @@ export function mockApi(
           trigger_ws_url: 'ws://trigger.test',
         };
       else if (path === '/harnesses') data = { harnesses };
+      else if (path === '/providers')
+        data = {
+          providers: [],
+          builtin_providers: [
+            {
+              id: 'openai',
+              base_url: 'https://api.openai.com/v1',
+              api: 'openai-responses',
+              models: [],
+            },
+          ],
+          protocols: [
+            { id: 'openai-completions', label: 'OpenAI Chat Completions' },
+            { id: 'openai-responses', label: 'OpenAI Responses' },
+            { id: 'anthropic-messages', label: 'Anthropic Messages' },
+            { id: 'google-generative-ai', label: 'Google Generative AI' },
+          ],
+        };
       else if (path === '/agents') data = { agents: [mia, nova] };
       else if (path.includes('/inbox?')) data = { messages: [], has_more: false };
       else if (path.endsWith('/main-session')) data = session;

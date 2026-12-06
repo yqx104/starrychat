@@ -19,6 +19,25 @@ export interface SessionEvent {
   text?: string; tool?: string; phase?: ActivityPhase | ToolPhase; pending?: number; state?: SessionState;
   fatal?: boolean;
 }
+export interface ProviderModelDefinition {
+  id: string;
+  name?: string;
+}
+export interface ProviderCredentialRecord {
+  provider_id: string;
+  base_url: string;
+  api: string;
+  models: ProviderModelDefinition[];
+  auth: Record<string, unknown>;
+  created_at: number;
+  updated_at: number;
+}
+export interface BuiltinProviderSummary {
+  id: string;
+  base_url: string;
+  api: string;
+  models: { id: string; name: string; api: string; base_url: string }[];
+}
 export interface LiveConfig {
   // Harness form values reported by the running instance; they override the stored values.
   config: Record<string, unknown>;
@@ -59,8 +78,8 @@ export interface HarnessContext {
 export interface StoredConfiguration {
   // Harness-owned settings.
   settings: unknown;
-  // Harness-owned secrets keyed by entry; never returned to the browser.
-  auth: Record<string, unknown>;
+  // Globally registered provider definitions and secrets; never returned raw to the browser.
+  providers: ProviderCredentialRecord[];
   systemPrompt: string | null;
 }
 // Scoped to one session instance and revoked when it closes. Writes merge a single entry atomically.
@@ -76,6 +95,7 @@ export interface SessionConfig extends HarnessContext {
 }
 export interface OpenConfig extends SessionConfig {
   secrets: SecretStore;
+  providers: ProviderCredentialRecord[];
 }
 export interface ConfigView {
   config: Record<string, unknown>;
@@ -98,4 +118,8 @@ export interface Harness {
   createSession(config: OpenConfig): Session;
   // Display-only summary of a native reference. Must not throw.
   describeSession(nativeRef: unknown): SessionDisplay;
+  // Return the registered provider ID referenced by this session's stored settings, if any.
+  selectedProvider?(settings: unknown): string | null;
+  // Optional catalog of built-in providers known to this harness.
+  builtinProviders?(): BuiltinProviderSummary[];
 }

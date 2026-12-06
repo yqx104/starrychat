@@ -1,9 +1,26 @@
 import { existsSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
-import type { Disposition, StoredConfiguration } from '@starrychat/adaptor-contracts';
+import type {
+  Disposition,
+  ProviderCredentialRecord,
+  ProviderModelDefinition,
+  StoredConfiguration,
+} from '@starrychat/adaptor-contracts';
 
 import type { Agent, Delivery, InputState, InboxRow, SessionRecord } from '../model/types.ts';
+
+function mapProviderRow(row: Record<string, unknown>): ProviderCredentialRecord {
+  return {
+    provider_id: String(row.provider_id),
+    base_url: String(row.base_url),
+    api: String(row.api),
+    models: JSON.parse(String(row.models_json)) as ProviderModelDefinition[],
+    auth: JSON.parse(String(row.auth_json)) as Record<string, unknown>,
+    created_at: Number(row.created_at),
+    updated_at: Number(row.updated_at),
+  };
+}
 
 export class Store {
   db: DatabaseSync;
@@ -15,8 +32,11 @@ export class Store {
     // Startup only checks the current schema; it never creates or alters tables.
     try {
       this.db.prepare('SELECT agent_id,name,username,token,credential_expires_at,enabled,created_at,updated_at FROM agents LIMIT 0').all();
+      this.db.prepare('SELECT provider_id,base_url,api,models_json,auth_json,created_at,updated_at FROM provider_credentials LIMIT 0').all();
       this.db.prepare('SELECT id,agent_id,message_id,channel_id,message_json,state,received_at,receipt_disposition,last_error FROM inbox LIMIT 0').all();
-      this.db.prepare('SELECT session_id,agent_id,harness,cwd,config_json,auth_json,system_prompt,native_ref_json,updated_at FROM main_session LIMIT 0').all();
+      this.db.prepare('SELECT session_id,agent_id,harness,cwd,config_json,system_prompt,native_ref_json,updated_at FROM main_session LIMIT 0').all();
+      const columns = this.db.prepare('PRAGMA table_info(main_session)').all() as { name: string }[];
+      if (columns.some(column => column.name === 'auth_json')) throw new Error('legacy auth_json column');
     } catch { this.db.close(); throw new Error('SQLite 结构与当前 schema.sql 不一致，请按 AGENTS.md 停服、备份并在本机直接调整结构'); }
     // Every Agent gets its main session, and with it a fixed harness, in the same transaction it is connected.
     if (this.db.prepare('SELECT 1 FROM agents a LEFT JOIN main_session m ON m.agent_id=a.agent_id WHERE m.agent_id IS NULL LIMIT 1').get()) {
@@ -49,6 +69,76 @@ export class Store {
     this.db.prepare('UPDATE agents SET enabled=?,updated_at=? WHERE agent_id=?').run(Number(enabled), Date.now(), id);
   }
 
+  providers(): ProviderCredentialRecord[] {
+    const rows = this.db.prepare('SELECT provider_id,base_url,api,models_json,auth_json,created_at,updated_at FROM provider_credentials ORDER BY provider_id').all() as Record<string, unknown>[];
+    return rows.map(mapProviderRow);
+  }
+
+  provider(providerId: string): ProviderCredentialRecord | undefined {
+    const row = this.db.prepare('SELECT provider_id,base_url,api,models_json,auth_json,created_at,updated_at FROM provider_credentials WHERE provider_id=?').get(providerId) as Record<string, unknown> | undefined;
+    return row ? mapProviderRow(row) : undefined;
+  }
+
+  createProvider(input: {
+    provider_id: string;
+    base_url: string;
+    api: string;
+    models: ProviderModelDefinition[];
+    auth: Record<string, unknown>;
+  }): ProviderCredentialRecord {
+    const now = Date.now();
+    this.db.prepare(`INSERT INTO provider_credentials (provider_id,base_url,api,models_json,auth_json,created_at,updated_at)
+      VALUES (?,?,?,?,?,?,?)`).run(
+      input.provider_id,
+      input.base_url,
+      input.api,
+      JSON.stringify(input.models),
+      JSON.stringify(input.auth),
+      now,
+      now,
+    );
+    return this.provider(input.provider_id)!;
+  }
+
+  updateProvider(providerId: string, input: {
+    base_url: string;
+    api: string;
+    models: ProviderModelDefinition[];
+    auth: Record<string, unknown>;
+  }): ProviderCredentialRecord {
+    const now = Date.now();
+    this.db.prepare(`UPDATE provider_credentials SET base_url=?,api=?,models_json=?,auth_json=?,updated_at=?
+      WHERE provider_id=?`).run(
+      input.base_url,
+      input.api,
+      JSON.stringify(input.models),
+      JSON.stringify(input.auth),
+      now,
+      providerId,
+    );
+    return this.provider(providerId)!;
+  }
+
+  deleteProvider(providerId: string): boolean {
+    return this.db.prepare('DELETE FROM provider_credentials WHERE provider_id=?').run(providerId).changes > 0;
+  }
+
+  providerAuthSnapshot(): Record<string, unknown> {
+    const rows = this.db.prepare('SELECT provider_id,auth_json FROM provider_credentials ORDER BY provider_id').all() as { provider_id: string; auth_json: string }[];
+    const snapshot: Record<string, unknown> = {};
+    for (const row of rows) {
+      const auth = JSON.parse(String(row.auth_json)) as Record<string, unknown>;
+      if (Object.keys(auth).length > 0) snapshot[row.provider_id] = auth;
+    }
+    return snapshot;
+  }
+
+  setProviderAuth(providerId: string, value: unknown) {
+    const authJson = value === undefined ? '{}' : JSON.stringify(value);
+    this.db.prepare('UPDATE provider_credentials SET auth_json=?,updated_at=? WHERE provider_id=?')
+      .run(authJson, Date.now(), providerId);
+  }
+
   receive(item: Delivery) {
     // This synchronous statement commits before the caller is allowed to ACK.
     return this.db.prepare(`INSERT INTO inbox (agent_id,message_id,channel_id,message_json,received_at)
@@ -65,6 +155,9 @@ export class Store {
     };
   }
 
+  sessions(): SessionRecord[] {
+    return this.db.prepare('SELECT session_id,agent_id,harness,cwd,config_json,native_ref_json,updated_at FROM main_session ORDER BY agent_id').all() as unknown as SessionRecord[];
+  }
   session(agentId: string): SessionRecord | undefined {
     return this.db.prepare('SELECT session_id,agent_id,harness,cwd,config_json,native_ref_json,updated_at FROM main_session WHERE agent_id=?').get(agentId) as unknown as SessionRecord | undefined;
   }
@@ -72,32 +165,20 @@ export class Store {
     return this.db.prepare('SELECT session_id,agent_id,harness,cwd,config_json,native_ref_json,updated_at FROM main_session WHERE session_id=?').get(id) as unknown as SessionRecord | undefined;
   }
   configuration(agentId: string): StoredConfiguration {
-    const row = this.db.prepare('SELECT config_json,auth_json,system_prompt FROM main_session WHERE agent_id=?').get(agentId);
-    return row ? { settings: JSON.parse(String(row.config_json)), auth: JSON.parse(String(row.auth_json)), systemPrompt: row.system_prompt as string | null }
-      : { settings: {}, auth: {}, systemPrompt: null };
+    const row = this.db.prepare('SELECT config_json,system_prompt FROM main_session WHERE agent_id=?').get(agentId);
+    const providers = this.providers();
+    return row ? { settings: JSON.parse(String(row.config_json)), providers, systemPrompt: row.system_prompt as string | null }
+      : { settings: {}, providers, systemPrompt: null };
   }
   configure(agentId: string, configuration: StoredConfiguration) {
-    // One statement keeps settings, secrets and prompt consistent; the harness and identity never change.
-    this.db.prepare('UPDATE main_session SET config_json=?,auth_json=?,system_prompt=?,updated_at=? WHERE agent_id=?')
-      .run(JSON.stringify(configuration.settings), JSON.stringify(configuration.auth), configuration.systemPrompt, Date.now(), agentId);
+    // One statement keeps settings and prompt consistent; providers and secrets live in provider_credentials.
+    this.db.prepare('UPDATE main_session SET config_json=?,system_prompt=?,updated_at=? WHERE agent_id=?')
+      .run(JSON.stringify(configuration.settings), configuration.systemPrompt, Date.now(), agentId);
     return this.session(agentId)!;
   }
-  auth(agentId: string): Record<string, unknown> {
-    const row = this.db.prepare('SELECT auth_json FROM main_session WHERE agent_id=?').get(agentId);
-    if (!row) throw new Error('会话不存在');
-    return JSON.parse(String(row.auth_json));
-  }
   runtimeSettings(agentId: string, settings: unknown) {
-    // Hot selection must not overwrite credentials refreshed by the running process.
     this.db.prepare('UPDATE main_session SET config_json=?,updated_at=? WHERE agent_id=?')
       .run(JSON.stringify(settings), Date.now(), agentId);
-  }
-  credential(agentId: string, key: string, value: unknown) {
-    // Synchronous read/merge/write preserves the other entries.
-    const auth = this.auth(agentId);
-    if (value === undefined) delete auth[key]; else auth[key] = value;
-    this.db.prepare('UPDATE main_session SET auth_json=?,updated_at=? WHERE agent_id=?')
-      .run(JSON.stringify(auth), Date.now(), agentId);
   }
   nativeRef(id: string, ref: unknown) {
     this.db.prepare('UPDATE main_session SET native_ref_json=?,updated_at=? WHERE session_id=?').run(JSON.stringify(ref), Date.now(), id);

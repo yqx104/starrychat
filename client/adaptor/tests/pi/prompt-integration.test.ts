@@ -58,6 +58,16 @@ test('SQLite prompts replace the base prompt in real Pi, survive edits/restart, 
     } : undefined);
     const text = await response.text(); assert.equal(response.status, status, text); return JSON.parse(text);
   };
+  store.createProvider({
+    provider_id: 'local-only',
+    base_url: `http://127.0.0.1:${address.port}/v1`,
+    api: 'openai-completions',
+    models: [
+      { id: 'local-model', reasoning: true } as any,
+      { id: 'next-model', reasoning: true } as any,
+    ],
+    auth: { type: 'api_key', key: 'test-key' },
+  });
   const prompts = { a: '你是 Agent A。\n  PROMPT_ONLY_A\n', b: '你是 Agent B。\nPROMPT_ONLY_B' };
   for (const id of ['a', 'b'] as const) {
     const dirs = piDirectories(prepareAgentDirectories(config, id));
@@ -70,13 +80,8 @@ test('SQLite prompts replace the base prompt in real Pi, survive edits/restart, 
     writeFileSync(join(dirs.cwd, '.pi', 'APPEND_SYSTEM.md'), 'UNWANTED_WORKSPACE_APPEND');
     writeFileSync(join(dirs.pi_config_dir, 'APPEND_SYSTEM.md'), 'UNWANTED_PRIVATE_APPEND');
     writeFileSync(join(dirs.pi_config_dir, 'AGENTS.md'), `CONTEXT_FOR_${id}`);
-    await runtime(id, { provider: 'local-only', model: 'local-model', base_url: `http://127.0.0.1:${address.port}/v1`,
-      api: 'openai-completions', api_key: 'test-key', system_prompt: prompts[id], thinking_level: 'high' });
+    await runtime(id, { provider: 'local-only', model: 'local-model', system_prompt: prompts[id], thinking_level: 'high' });
     assert.equal((await runtime(id)).config.system_prompt, prompts[id]);
-    const stored = store.configuration(id);
-    (stored.settings as any).models.providers['local-only'].models[0].reasoning = true;
-    (stored.settings as any).models.providers['local-only'].models.push({ id: 'next-model', reasoning: true });
-    store.configure(id, stored);
     store.enable(id, true); await sessions.reconcile(id);
     assert.equal(sessions.current(id)?.state?.thinkingLevel, 'high');
   }
@@ -108,11 +113,11 @@ test('SQLite prompts replace the base prompt in real Pi, survive edits/restart, 
   assert.deepEqual(store.configuration('a'), saved, 'rejected edits are atomic');
   await runtime('a', { system_prompt: 'REPLACED_A', thinking_level: 'low' });
   assert.equal((await runtime('a')).config.system_prompt, 'REPLACED_A');
-  assert.deepEqual(store.configuration('a').auth, saved.auth);
+  assert.deepEqual(store.providerAuthSnapshot(), { 'local-only': { type: 'api_key', key: 'test-key' } });
   assert.equal(JSON.parse(store.session('a')!.config_json).settings.defaultThinkingLevel, 'low');
   await runtime('a', { provider: '', model: '', system_prompt: prompts.a });
   assert.equal((await runtime('a')).config.provider, undefined);
-  assert.equal((store.auth('a')['local-only'] as any).key, 'test-key');
+  assert.equal((store.providerAuthSnapshot()['local-only'] as any).key, 'test-key');
   await runtime('a', { provider: 'local-only', model: 'next-model', system_prompt: 'REPLACED_A' });
   store.enable('a', true); await sessions.reconcile('a');
   assert.equal(sessions.current('a')?.state?.thinkingLevel, 'low', 'saved thinking overrides restored history');

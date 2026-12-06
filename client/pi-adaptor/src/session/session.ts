@@ -5,8 +5,9 @@ import { displayEvent } from './events.ts';
 import { CredentialServer } from './credential-server.ts';
 import { ConfigurationError, InputError, RestartRequiredError, errorMessage } from '../model/errors.ts';
 import type { Input, LiveConfig, LiveConfigUpdate, Receipt, Session, SessionEvent } from '@starrychat/adaptor-contracts';
-import type { NativeRef, PiSessionOptions, PiSessionState } from '../model/types.ts';
+import type { NativeRef, PiSessionOptions, PiSessionState, PiSettings } from '../model/types.ts';
 import { readModelSelection, thinkingLevels, type ThinkingLevel } from '../config/selection.ts';
+import { buildPiModels } from '../config/models.ts';
 import { runtimeSettings } from '../config/runtime.ts';
 import { validateSystemPrompt } from '../config/prompt.ts';
 import { isolatedEnvironment } from './environment.ts';
@@ -46,13 +47,21 @@ export class PiSession implements Session {
     this.opened = true;
     const selection = readModelSelection(this.config.settings.settings as Record<string, unknown>);
     if (!selection.provider || !selection.model) throw new ConfigurationError('请在运行配置中选择 Provider 和 Model');
+    if (this.config.providers && !this.config.providers.some(item => item.provider_id === selection.provider)) {
+      throw new ConfigurationError('所选 Provider 未在凭据管理中注册，请先注册凭据或调整运行配置');
+    }
     const systemPrompt = validateSystemPrompt(this.config.systemPrompt);
     if (!statSync(this.config.cliPath).isFile()) throw new Error('Pi RPC 入口不存在，请先构建 Pi');
     if (!statSync(this.config.cwd).isDirectory()) throw new Error('Pi 工作目录不存在');
     this.locate();
     mkdirSync(this.config.agentDir, { recursive: true, mode: 0o700 });
     if (this.closed) throw new Error('Pi 会话已关闭');
-    const settings = this.config.settings;
+    const bootstrapConfig: PiSettings = {
+      settings: this.config.settings.settings,
+      models: this.config.providers
+        ? buildPiModels(this.config.providers, selection.provider, selection.model)
+        : this.config.settings.models,
+    };
     mkdirSync(this.config.sessionDir, { recursive: true, mode: 0o700 });
     this.runtimeDir = mkdtempSync(join(this.config.sessionDir, '.runtime-'));
     const args = ['--session-dir', this.config.sessionDir,
@@ -63,7 +72,7 @@ export class PiSession implements Session {
       if (this.closed) throw new Error('Pi 会话已关闭');
       this.rpc = new PiRpc({ cliPath: this.config.cliPath, cwd: this.config.cwd,
         env: isolatedEnvironment(this.config.agentDir), args,
-        bootstrap: { config: settings, systemPrompt, credentials, runtimeDir: this.runtimeDir } });
+        bootstrap: { config: bootstrapConfig, systemPrompt, credentials, runtimeDir: this.runtimeDir } });
       this.rpc.onEvent(event => {
         if (this.closed) return;
         if (event.type === 'agent_start') this.unsettled = true;
@@ -77,7 +86,7 @@ export class PiSession implements Session {
       await this.rpc.start();
       const available = await this.rpc.getAvailableModels();
       if (!available.some(model => model.provider === selection.provider && model.id === selection.model)) {
-        throw new ConfigurationError('所选模型不可用，请检查此 Agent 的模型及认证配置');
+        throw new ConfigurationError('所选模型不可用，请检查此 Agent 的模型及凭据配置');
       }
       const state = await this.getState();
       if (state.model?.provider !== selection.provider || state.model.id !== selection.model) {
@@ -155,8 +164,15 @@ export class PiSession implements Session {
     if (!state.model?.provider || !state.model.id || !thinkingLevels.includes(state.thinkingLevel as ThinkingLevel)) {
       throw new Error('Pi 未返回生效的模型和思考强度');
     }
-    this.config.settings = { ...this.config.settings, settings: { ...this.config.settings.settings,
-      defaultProvider: state.model.provider, defaultModel: state.model.id, defaultThinkingLevel: state.thinkingLevel as ThinkingLevel } };
+    this.config.settings = {
+      settings: {
+        ...this.config.settings.settings,
+        defaultProvider: state.model.provider,
+        defaultModel: state.model.id,
+        defaultThinkingLevel: state.thinkingLevel as ThinkingLevel,
+      },
+      models: this.config.providers ? {} : this.config.settings.models,
+    };
     return { state, settings: this.config.settings, error };
   }
 

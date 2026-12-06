@@ -22,6 +22,13 @@ function fixture(t: TestContext) {
   const store = new Store(path);
   const config = { address: '127.0.0.1:4183', im_base_url: 'http://127.0.0.1:9', trigger_ws_url: 'ws://127.0.0.1:9',
     adaptor_id: 'test', sqlite_path: path, agent_root: join(root, 'agents') };
+  store.createProvider({
+    provider_id: 'token',
+    base_url: 'https://fixture.test/v1',
+    api: 'openai-completions',
+    models: [],
+    auth: {},
+  });
   store.add({ agent_id: 'a', name: 'a', username: 'a', token: 'unused', expires_at: Date.now() + 3600000 }, 'fixture', join(config.agent_root, 'a', 'workspace'));
   const opened: OpenConfig[] = []; const sent: Input[] = []; const recovered: Input[][] = [];
   const durable = new Set<number>(); const listeners = new Set<(event: SessionEvent) => void>();
@@ -36,7 +43,7 @@ function fixture(t: TestContext) {
     validateConfig(input) {
       if (!input || typeof (input as { flavour?: unknown }).flavour !== 'string') throw new ConfigurationError('flavour required');
     },
-    saveConfig(_context, input) { saves++; return { settings: { choice: (input as { flavour: string }).flavour }, auth: {}, systemPrompt: 'fixture' }; },
+    saveConfig(_context, input, stored) { saves++; return { settings: { choice: (input as { flavour: string }).flavour }, providers: stored.providers, systemPrompt: 'fixture' }; },
     validateSession() {},
     createSession(options) {
       const nativeRef = options.nativeRef ?? { thread_key: 'opaque:thread', checkpoint: [7, 'v1'] };
@@ -107,7 +114,7 @@ test('shared scheduling delegates configuration and resumes opaque native refere
   const original = f.store.session('a')!;
   assert.equal(original.harness, 'fixture'); assert.deepEqual(JSON.parse(original.config_json), { choice: 'one' });
   assert.equal(f.opened[0].sessionId, original.session_id);
-  assert.deepEqual(f.store.auth('a'), { token: { opened: 0 } }, 'the harness writes secrets through its scoped store');
+  assert.deepEqual(f.store.providerAuthSnapshot(), { token: { opened: 0 } }, 'the harness writes secrets through its scoped store');
   assert.equal(sessions.view('a').session.history, 'opaque:thread');
   assert.deepEqual(readdirSync(join(f.root, 'agents', 'a')).sort(), ['fixture-data', 'workspace']);
   await assert.rejects(sessions.configure('a', { config: {} }), /flavour required/);

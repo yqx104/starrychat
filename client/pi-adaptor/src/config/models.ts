@@ -1,30 +1,26 @@
 import { getBuiltinModels, getBuiltinProviders, type BuiltinProvider } from '@earendil-works/pi-ai/providers/all';
+import type { BuiltinProviderSummary, ProviderCredentialRecord } from '@starrychat/adaptor-contracts';
 import type { PiSettings } from '../model/types.ts';
 import type { ModelSelection } from './selection.ts';
 import { ConfigurationError } from '../model/errors.ts';
-import { privateConfigValue, validateModelCredentials } from './credentials.ts';
 
 type Json = Record<string, unknown>;
 export interface ModelConfiguration extends ModelSelection {
-  base_url?: string; api?: string; api_key?: string; clear_api_key?: boolean;
   system_prompt?: string;
 }
 export interface ModelOption { id: string; name: string; api: string; base_url: string; builtin: boolean }
 export interface ProviderOption {
-  id: string; base_url: string; api: string; has_api_key: boolean; has_oauth: boolean; models: ModelOption[];
+  id: string; builtin: boolean; base_url: string; api: string; has_api_key: boolean; has_oauth: boolean; models: ModelOption[];
 }
 export const configurableApis = ['openai-completions', 'openai-responses', 'anthropic-messages', 'google-generative-ai'];
 
-function object(value: unknown, file: string): Json {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new ConfigurationError(`请检查 ${file} 的配置结构`);
-  return value as Json;
-}
-function providerId(value: string) {
+export function validateProviderId(value: string) {
   if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(value) || ['constructor', 'prototype'].includes(value)) {
     throw new ConfigurationError('Provider 必须以字母或数字开头，只能包含字母、数字、点、下划线和连字符');
   }
 }
-function baseUrl(value: string): string {
+
+export function normalizeBaseUrl(value: string): string {
   if (!value) return '';
   try {
     const url = new URL(value);
@@ -32,106 +28,141 @@ function baseUrl(value: string): string {
     return value.replace(/\/+$/, '');
   } catch { throw new ConfigurationError('接口地址必须为 HTTP(S) Base URL，不能包含用户名、密码、查询参数或片段'); }
 }
-function string(value: unknown, file: string): string {
-  if (value === undefined) return '';
-  if (typeof value !== 'string') throw new ConfigurationError(`请检查 ${file} 的配置结构`);
-  return value;
-}
-function load(models: Json, auth: Json) {
-  const providers = models.providers === undefined ? {} : object(models.providers, 'models.json');
-  for (const [id, value] of Object.entries(providers)) {
-    providerId(id);
-    const provider = object(value, 'models.json');
-    if (provider.models !== undefined && (!Array.isArray(provider.models) || provider.models.some(value => {
-      const model = object(value, 'models.json');
-      return typeof model.id !== 'string' || !model.id;
-    }))) throw new ConfigurationError('请检查 models 配置 的 models 数组');
-  }
-  for (const value of Object.values(auth)) object(value, 'auth 配置');
-  validateModelCredentials(models);
-  return { auth, models, providers };
+
+function hasCredential(auth: Record<string, unknown>) {
+  return (auth.type === 'api_key' && typeof auth.key === 'string' && auth.key.trim().length > 0) ||
+    (auth.type === 'oauth' && typeof auth.access === 'string' && typeof auth.refresh === 'string');
 }
 
-// Metadata only: never resolve credentials or copy auth/header values into HTTP responses.
-export function readModelOptions(models: Json, auth: Json): ProviderOption[] {
-  const { providers } = load(models, auth);
-  return [...new Set([...getBuiltinProviders(), ...Object.keys(providers), ...Object.keys(auth)])].sort().map(id => {
-    providerId(id);
-    const provider = (providers[id] ?? {}) as Json;
-    const credential = (auth[id] ?? {}) as Json;
-    const url = baseUrl(string(provider.baseUrl, 'models.json'));
-    const api = string(provider.api, 'models.json');
-    const entries = new Map<string, ModelOption>(getBuiltinModels(id as BuiltinProvider).map(model => [model.id,
-      { id: model.id, name: model.name, api: model.api, base_url: url || model.baseUrl, builtin: true }]));
-    for (const value of (provider.models ?? []) as Json[]) {
-      const modelId = value.id as string;
-      const builtin = entries.get(modelId);
-      entries.set(modelId, { id: modelId, name: string(value.name, 'models.json') || modelId,
-        api: string(value.api, 'models.json') || api || builtin?.api || '',
-        base_url: baseUrl(string(value.baseUrl, 'models.json')) || url || builtin?.base_url || '', builtin: false });
-    }
-    return { id, base_url: url, api, models: [...entries.values()],
-      has_api_key: credential.type === 'api_key' && !!credential.key || !!provider.apiKey,
-      has_oauth: credential.type === 'oauth' };
+export function readBuiltinProviders(): BuiltinProviderSummary[] {
+  return [...getBuiltinProviders()].sort().map(id => {
+    const models = getBuiltinModels(id as BuiltinProvider).map(model => ({
+      id: model.id, name: model.name, api: model.api, base_url: model.baseUrl,
+    }));
+    const urls = new Set(models.map(model => model.base_url).filter(Boolean));
+    const apis = new Set(models.map(model => model.api).filter(Boolean));
+    return {
+      id,
+      base_url: urls.size === 1 ? [...urls][0] : '',
+      api: apis.size === 1 ? [...apis][0] : '',
+      models,
+    };
   });
 }
 
-export function saveModelConfiguration(config: PiSettings, previousAuth: Json, input: ModelConfiguration): { config: PiSettings; auth: Json } {
+// Metadata only for registered providers: never return secrets into HTTP responses.
+export function readModelOptions(providers: ProviderCredentialRecord[]): ProviderOption[] {
+  const builtins = new Set<string>(getBuiltinProviders());
+  return [...providers]
+    .sort((left, right) => left.provider_id.localeCompare(right.provider_id))
+    .map(record => {
+      const id = record.provider_id;
+      validateProviderId(id);
+      const isBuiltin = builtins.has(id);
+      const url = normalizeBaseUrl(record.base_url);
+      const api = record.api;
+      const entries = new Map<string, ModelOption>(
+        isBuiltin
+          ? getBuiltinModels(id as BuiltinProvider).map(model => [model.id, {
+              id: model.id, name: model.name, api: model.api, base_url: url || model.baseUrl, builtin: true,
+            }])
+          : [],
+      );
+      for (const item of record.models) {
+        const builtin = entries.get(item.id);
+        entries.set(item.id, {
+          id: item.id,
+          name: item.name?.trim() || item.id,
+          api: api || builtin?.api || '',
+          base_url: url || builtin?.base_url || '',
+          builtin: false,
+        });
+      }
+      const auth = record.auth;
+      return {
+        id,
+        builtin: isBuiltin,
+        base_url: url,
+        api,
+        models: [...entries.values()],
+        has_api_key: auth.type === 'api_key' && typeof auth.key === 'string' && auth.key.trim().length > 0,
+        has_oauth: auth.type === 'oauth',
+      };
+    });
+}
+
+// Build disposable Pi models.json overrides from registered provider credentials.
+export function buildPiModels(
+  providers: ProviderCredentialRecord[],
+  selectedProvider?: string,
+  selectedModel?: string,
+): Record<string, unknown> {
+  const builtins = new Set<string>(getBuiltinProviders());
+  const mapped: Record<string, Json> = {};
+  for (const record of providers) {
+    const id = record.provider_id;
+    validateProviderId(id);
+    const isBuiltin = builtins.has(id);
+    const builtinModels = isBuiltin ? getBuiltinModels(id as BuiltinProvider) : [];
+    const provider: Json = {};
+    const url = normalizeBaseUrl(record.base_url);
+    if (url) provider.baseUrl = url;
+    if (record.api) provider.api = record.api;
+    const definitions: Json[] = record.models.map(item => ({
+      ...item,
+      id: item.id,
+      ...(item.name?.trim() ? { name: item.name.trim() } : {}),
+    }));
+    if (
+      selectedProvider === id &&
+      selectedModel &&
+      !builtinModels.some(model => model.id === selectedModel) &&
+      !definitions.some(item => item.id === selectedModel)
+    ) {
+      definitions.push({ id: selectedModel });
+    }
+    if (definitions.length) provider.models = definitions;
+    if (Object.keys(provider).length) mapped[id] = provider;
+  }
+  return Object.keys(mapped).length ? { providers: mapped } : {};
+}
+
+export function saveModelConfiguration(
+  config: PiSettings,
+  providers: ProviderCredentialRecord[],
+  input: ModelConfiguration,
+): PiSettings {
   const settings = structuredClone(config.settings);
-  const { auth, models, providers } = load(structuredClone(config.models), structuredClone(previousAuth));
   if (input.thinking_level !== undefined) settings.defaultThinkingLevel = input.thinking_level;
   settings.defaultThinkingLevel ??= 'medium';
-  const result = () => ({ config: { ...config, settings, models }, auth });
+  const result = (): PiSettings => ({ settings, models: {} });
   // Omitted fields retain their values. An explicit blank pair clears model selection.
   if (input.provider === undefined && input.model === undefined) return result();
   if (!input.provider || !input.model) {
-    if (input.base_url || input.api || input.api_key || input.clear_api_key) throw new ConfigurationError('请先填写 Provider 和 Model');
-    delete settings.defaultProvider; delete settings.defaultModel;
+    delete settings.defaultProvider;
+    delete settings.defaultModel;
     return result();
   }
-  const id = input.provider; providerId(id);
-  if (input.model.length > 256 || /[\x00-\x1f\x7f]/.test(input.model)) throw new ConfigurationError('Model ID 无效');
-  const provider = { ...(providers[id] as Json | undefined) };
-  const definitions = ((provider.models ?? []) as Json[]).map(value => ({ ...value }));
-  let definition = definitions.find(value => value.id === input.model);
-  const builtin = getBuiltinModels(id as BuiltinProvider).find(value => value.id === input.model);
-  if (input.api && !configurableApis.includes(input.api) && input.api !== builtin?.api && input.api !== definition?.api && input.api !== provider.api) {
-    throw new ConfigurationError('不支持所选接口类型');
+  const id = input.provider;
+  validateProviderId(id);
+  if (input.model.length > 256 || /[\x00-\x1f\x7f]/.test(input.model)) {
+    throw new ConfigurationError('Model ID 无效');
   }
-  if (builtin && !definition && input.api && input.api !== builtin.api) throw new ConfigurationError('内置模型的接口类型自动确定；其他协议请使用自定义 Provider');
-  if (input.base_url !== undefined) {
-    const url = baseUrl(input.base_url);
-    if (url) provider.baseUrl = url; else delete provider.baseUrl;
-    if (definition) delete definition.baseUrl;
+  const registered = providers.find(item => item.provider_id === id);
+  if (!registered) {
+    throw new ConfigurationError('只能选择已在凭据管理中注册的 Provider');
   }
-  if (input.api !== undefined && (!builtin || definition)) {
-    if (input.api) provider.api = input.api; else delete provider.api;
-    if (definition) delete definition.api;
+  if (!hasCredential(registered.auth)) {
+    throw new ConfigurationError('所选 Provider 缺少有效凭据，请先在凭据管理中配置');
   }
-  if (!builtin && !definition && (input.base_url !== undefined || input.api !== undefined)) {
-    if (!provider.baseUrl || !provider.api) throw new ConfigurationError('自定义模型需要填写接口地址和接口类型');
-    definition = { id: input.model }; definitions.push(definition);
+  const isBuiltin = (getBuiltinProviders() as readonly string[]).includes(id);
+  const builtin = isBuiltin
+    ? getBuiltinModels(id as BuiltinProvider).find(model => model.id === input.model)
+    : undefined;
+  if (!builtin && (!registered.base_url || !registered.api)) {
+    throw new ConfigurationError('自定义模型需要所选 Provider 已配置接口地址和接口类型');
   }
-  if (definition && ((!definition.baseUrl && !provider.baseUrl && !builtin?.baseUrl) || (!definition.api && !provider.api && !builtin?.api))) {
-    throw new ConfigurationError('自定义模型需要填写接口地址和接口类型');
-  }
-  if (definitions.length) provider.models = definitions;
-  const credential = auth[id] as Json | undefined;
-  const key = input.api_key?.trim();
-  if (input.clear_api_key && key) throw new ConfigurationError('替换 API Key 和清除 API Key 不能同时操作');
-  if (key) {
-    if (key.length > 16384 || /[\x00-\x1f\x7f]/.test(key)) throw new ConfigurationError('API Key 格式无效');
-    // SQLite stores the literal key; the SDK credential store does not evaluate it.
-    auth[id] = { type: 'api_key', key };
-  } else if (input.clear_api_key) {
-    if (credential?.type === 'api_key') delete auth[id];
-  } else if (!credential && typeof provider.apiKey === 'string' && provider.apiKey) {
-    auth[id] = { type: 'api_key', key: privateConfigValue(provider.apiKey) };
-  }
-  delete provider.apiKey;
-  const hasOverrides = provider.models || provider.baseUrl || provider.headers || provider.compat || provider.modelOverrides || provider.oauth || provider.authHeader !== undefined;
-  if (hasOverrides) providers[id] = provider; else delete providers[id];
-  models.providers = providers;
-  settings.defaultProvider = id; settings.defaultModel = input.model;
+  settings.defaultProvider = id;
+  settings.defaultModel = input.model;
   return result();
 }

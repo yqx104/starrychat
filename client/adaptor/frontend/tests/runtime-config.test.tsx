@@ -2,8 +2,8 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { PiConfigDialog } from '../src/features/harness/pi/PiConfigDialog';
-import { mia, mockApi, runtime, session } from './fixtures';
 import { RuntimePanel } from '../src/features/runtime/RuntimePanel';
+import { mia, mockApi, runtime, session } from './fixtures';
 
 describe('runtime configuration', () => {
   it('rejects empty and oversized prompts before sending a save request', async () => {
@@ -26,7 +26,8 @@ describe('runtime configuration', () => {
     }
     expect(save).not.toHaveBeenCalled();
   });
-  it('preserves a saved key when left empty and submits the prompt without exposing directories or extensions', async () => {
+
+  it('restricts provider selection to registered credentials and omits endpoint/key fields', async () => {
     let saved: unknown;
     mockApi((_path, options) => {
       if (options.method === 'PATCH') {
@@ -38,14 +39,15 @@ describe('runtime configuration', () => {
     const user = userEvent.setup();
     render(<PiConfigDialog agentId="mia-id" onSaved={onSaved} onClose={() => {}} />);
     await screen.findByDisplayValue('model-a');
-    expect(screen.getByLabelText(/^API Key/)).toHaveProperty('value', '');
-    expect(screen.queryByRole('option', { name: 'Pi 默认' })).toBeNull();
+    expect(screen.queryByLabelText('接口地址（Base URL）')).toBeNull();
+    expect(screen.queryByLabelText(/^API Key/)).toBeNull();
+    expect(screen.queryByLabelText('接口类型')).toBeNull();
     expect(screen.queryByText('目录与扩展')).toBeNull();
+
+    const providerSelect = screen.getByLabelText('Provider');
+    expect(providerSelect.tagName).toBe('SELECT');
     const fields = [
-      screen.getByLabelText('Provider'),
-      screen.getByLabelText('接口地址（Base URL）'),
-      screen.getByLabelText(/^API Key/),
-      screen.getByLabelText('接口类型'),
+      providerSelect,
       screen.getByLabelText('Model'),
       screen.getByLabelText('思考强度'),
       screen.getByLabelText('系统提示词'),
@@ -64,30 +66,41 @@ describe('runtime configuration', () => {
       config: {
         provider: 'custom',
         model: 'model-a',
-        base_url: 'https://example.test/v1',
-        api: 'openai-completions',
         system_prompt: '保持原有系统提示词行为',
         thinking_level: 'high',
       },
     });
   });
 
-  it('clears a saved key only when explicitly selected', async () => {
-    let saved: { config: Record<string, unknown> } | undefined;
-    mockApi((_path, options) => {
+  it('shows a notice when no providers are registered and allows clearing provider selection', async () => {
+    let saved: unknown;
+    mockApi((path, options) => {
+      if (!path.endsWith('/runtime')) return;
       if (options.method === 'PATCH') {
         saved = JSON.parse(String(options.body));
         return session;
       }
+      return {
+        ...runtime,
+        config: { system_prompt: '原有提示词', thinking_level: 'medium' },
+        options: { model_options: [] },
+      };
     });
+    const onSaved = vi.fn();
     const user = userEvent.setup();
-    render(<PiConfigDialog agentId="mia-id" onSaved={() => {}} onClose={() => {}} />);
-    await screen.findByDisplayValue('model-a');
-    await user.click(screen.getByRole('checkbox', { name: '保存时清除这个 Provider 的 API Key' }));
-    expect(screen.getByLabelText(/^API Key/)).toHaveProperty('disabled', true);
+    render(<PiConfigDialog agentId="mia-id" onSaved={onSaved} onClose={() => {}} />);
+    await screen.findByText(/尚未注册任何 Provider 凭据/);
+    expect(screen.getByLabelText('Model')).toHaveProperty('disabled', true);
     await user.click(screen.getByRole('button', { name: '保存并检查' }));
-    await waitFor(() => expect(saved?.config.clear_api_key).toBe(true));
-    expect(saved?.config).not.toHaveProperty('api_key');
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(session));
+    expect(saved).toEqual({
+      config: {
+        provider: '',
+        model: '',
+        system_prompt: '原有提示词',
+        thinking_level: 'medium',
+      },
+    });
   });
 
   it('shows a server error and retains the form for retry', async () => {
@@ -136,10 +149,7 @@ describe('runtime configuration', () => {
     const user = userEvent.setup();
     render(<PiConfigDialog agentId="mia-id" onSaved={onSaved} onClose={() => {}} />);
     await screen.findByRole('button', { name: '保存并应用' });
-    for (const label of ['接口地址（Base URL）', /^API Key/, '接口类型', '系统提示词']) {
-      expect(screen.getByLabelText(label)).toHaveProperty('disabled', true);
-    }
-    expect(screen.getByRole('checkbox')).toHaveProperty('disabled', true);
+    expect(screen.getByLabelText('系统提示词')).toHaveProperty('disabled', true);
     await user.selectOptions(screen.getByLabelText('Provider'), 'other');
     expect(screen.getByLabelText('Model')).toHaveProperty('value', '');
     await user.selectOptions(screen.getByLabelText('Model'), 'model-b');

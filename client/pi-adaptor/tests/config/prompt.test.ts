@@ -1,7 +1,18 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { ProviderCredentialRecord } from '@starrychat/adaptor-contracts';
 import { maxSystemPromptBytes, validateSystemPrompt } from '../../src/config/prompt.ts';
 import { saveRuntimeConfig } from '../../src/config/runtime.ts';
+
+const registeredProvider: ProviderCredentialRecord = {
+  provider_id: 'p',
+  base_url: 'https://example.test/v1',
+  api: 'openai-completions',
+  models: [{ id: 'm' }],
+  auth: { type: 'api_key', key: 'secret' },
+  created_at: 1,
+  updated_at: 1,
+};
 
 test('required prompt preserves Markdown and enforces exactly 1 MiB of UTF-8', () => {
   const text = '# Identity\n\n  你是助手。\n';
@@ -15,17 +26,20 @@ test('required prompt preserves Markdown and enforces exactly 1 MiB of UTF-8', (
   }
 });
 
-test('prompt-only edits preserve configuration and auth; omitted or empty initial prompts never enable Pi defaults', () => {
+test('prompt-only edits preserve configuration and providers; omitted or empty initial prompts never enable Pi defaults', () => {
   const context = { agentId: 'a', root: '/private/agent', cwd: '/private/agent/workspace' };
-  const stored = { settings: { settings: { defaultProvider: 'p', defaultModel: 'm', retry: { enabled: false } },
-    models: {} }, auth: { p: { type: 'api_key', key: 'secret' } }, systemPrompt: 'old' };
+  const stored = {
+    settings: { settings: { defaultProvider: 'p', defaultModel: 'm', retry: { enabled: false } }, models: {} },
+    providers: [registeredProvider],
+    systemPrompt: 'old',
+  };
   const before = structuredClone(stored);
   const saved = saveRuntimeConfig(context, { system_prompt: 'new\n' }, stored);
   assert.equal(saved.systemPrompt, 'new\n');
-  assert.deepEqual(saved.auth, stored.auth);
-  assert.deepEqual((saved.settings as any).settings.retry, { enabled: false });
-  assert.equal((saved.settings as any).settings.defaultModel, 'm');
+  assert.deepEqual(saved.providers, stored.providers);
+  assert.deepEqual((saved.settings as { settings: Record<string, unknown> }).settings.retry, { enabled: false });
+  assert.equal((saved.settings as { settings: Record<string, unknown> }).settings.defaultModel, 'm');
   assert.deepEqual(stored, before, 'validation/normalization cannot mutate the persisted snapshot');
   assert.throws(() => saveRuntimeConfig(context, { system_prompt: ' ' }, stored), /不能为空/);
-  assert.throws(() => saveRuntimeConfig(context, {}, { settings: {}, auth: {}, systemPrompt: null }), /不能为空/);
+  assert.throws(() => saveRuntimeConfig(context, {}, { settings: {}, providers: [], systemPrompt: null }), /不能为空/);
 });

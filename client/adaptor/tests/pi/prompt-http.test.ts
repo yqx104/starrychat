@@ -21,8 +21,15 @@ test('runtime HTTP accepts an escaped 1 MiB prompt, rejects empty/oversized text
     adaptor_id: 'test', sqlite_path: path, agent_root: root };
   store.add({ agent_id: 'a', name: 'a', username: 'a', token: 'private-im-token', expires_at: Date.now() + 3600000 }, 'pi', join(root, 'a', 'workspace'));
   store.enable('a', false);
+  store.createProvider({
+    provider_id: 'test',
+    base_url: 'https://example.test/v1',
+    api: 'openai-completions',
+    models: [],
+    auth: { type: 'oauth', access: 'a-0', refresh: 'refresh-0', expires: 0 },
+  });
   store.configure('a', { settings: { settings: {}, models: {} },
-    auth: { test: { type: 'oauth', access: 'a-0', refresh: 'refresh-0', expires: 0 } }, systemPrompt: 'a prompt' });
+    providers: store.providers(), systemPrompt: 'a prompt' });
   const sessions = new Sessions(store, config, createHarnesses(config, root)); const connections = new Connections(store, config);
   const server = createApp(config, new Agents(store, config, connections, sessions), sessions, () => store.checkHealth());
   t.after(async () => {

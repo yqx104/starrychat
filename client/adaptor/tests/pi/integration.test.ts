@@ -63,8 +63,22 @@ test('WS → SQLite ACK → Dispatcher → real Pi RPC → local model/tool → 
     harnesses: { pi: { cli_path: fileURLToPath(new URL('../../../pi-adaptor/dist/session/rpc-entry.js', import.meta.url)) } } };
   const harnesses = createHarnesses(config, directory);
   store.add({ agent_id: 'a', name: 'a', username: 'a', token: 'private-im-test-token', expires_at: Date.now() + 3600000 }, 'pi', workspace);
-  store.configure('a', { settings: { settings, models },
-    auth: { 'local-mvp-test': { type: 'api_key', key: 'local-test-key' }, 'local-mvp-other': { type: 'api_key', key: 'local-test-key' } },
+  store.createProvider({
+    provider_id: 'local-mvp-test',
+    base_url: originalProvider.baseUrl,
+    api: originalProvider.api,
+    models: originalProvider.models,
+    auth: { type: 'api_key', key: 'local-test-key' },
+  });
+  store.createProvider({
+    provider_id: 'local-mvp-other',
+    base_url: originalProvider.baseUrl,
+    api: originalProvider.api,
+    models: [{ ...originalProvider.models[0], id: 'local-next', name: 'Next model', reasoning: true }],
+    auth: { type: 'api_key', key: 'local-test-key' },
+  });
+  store.configure('a', { settings: { settings, models: {} },
+    providers: store.providers(),
     systemPrompt: 'Use the available tools to complete the user request.' });
   let sessions = new Sessions(store, config, harnesses); let dispatcher = new Dispatcher(store, sessions);
   sessions.onReady = id => dispatcher.wake(id);
