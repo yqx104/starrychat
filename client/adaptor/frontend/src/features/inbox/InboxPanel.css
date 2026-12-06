@@ -1,4 +1,4 @@
-.inbox-card {
+.inbox-panel {
   overflow: hidden;
 }
 
@@ -12,11 +12,11 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
-  padding: 16px 22px;
+  padding: 14px 16px;
 }
 
 .inbox-row + .inbox-row {
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--line-subtle);
 }
 
 .inbox-row-main {
@@ -25,8 +25,8 @@
 }
 
 .message-content {
-  font-size: 13px;
-  line-height: 1.65;
+  font-size: var(--text-body);
+  line-height: 1.6;
   color: var(--text-primary);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -38,14 +38,15 @@
   flex-wrap: wrap;
   gap: 12px;
   margin-top: 8px;
-  font-size: 11px;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
   color: var(--text-muted);
 }
 
 .message-meta code {
-  font-size: 11px;
+  font-size: var(--text-sm);
   color: var(--text-muted);
-  max-width: 280px;
+  max-width: 340px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -53,7 +54,7 @@
 
 .input-error {
   margin-top: 8px;
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--danger-text);
   overflow-wrap: anywhere;
 }

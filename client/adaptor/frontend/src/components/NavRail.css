@@ -1,0 +1,134 @@
+.app-rail {
+  width: var(--rail-width);
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 12px 6px;
+  background: var(--bg-rail);
+  border-right: 1px solid var(--line-subtle);
+}
+
+.rail-brand {
+  display: grid;
+  place-items: center;
+  margin-bottom: 16px;
+}
+
+.rail-nav {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  flex: 1;
+}
+
+.rail-item {
+  position: relative;
+  width: 100%;
+  padding: 9px 4px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-muted);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  transition:
+    background-color var(--duration-fast) var(--ease),
+    color var(--duration-fast) var(--ease),
+    border-color var(--duration-fast) var(--ease);
+}
+
+.rail-item::before {
+  content: "";
+  position: absolute;
+  left: -6px;
+  top: 50%;
+  width: 2.5px;
+  height: 0;
+  border-radius: 0 3px 3px 0;
+  background: var(--warm-accent);
+  transform: translateY(-50%);
+  opacity: 0;
+  transition:
+    height var(--duration-base) var(--ease),
+    opacity var(--duration-fast) var(--ease);
+}
+
+.rail-item:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: transparent;
+  color: var(--text-secondary);
+}
+
+.rail-item.is-active {
+  background: linear-gradient(180deg, #1b1b20 0%, #141418 100%);
+  border-color: rgba(255, 255, 255, 0.08);
+  color: var(--text-primary);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 2px 10px rgba(0, 0, 0, 0.4);
+}
+
+.rail-item.is-active:hover:not(:disabled) {
+  background: linear-gradient(180deg, #1e1e24 0%, #16161b 100%);
+  border-color: rgba(255, 255, 255, 0.11);
+  color: var(--text-primary);
+}
+
+.rail-item.is-active::before {
+  height: 22px;
+  opacity: 1;
+}
+
+.rail-item-icon {
+  display: grid;
+  place-items: center;
+  line-height: 1;
+}
+
+.rail-item-icon svg {
+  width: 19px;
+  height: 19px;
+}
+
+.rail-item-label {
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.rail-footer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 10px 4px 4px;
+  width: 100%;
+  border-top: 1px solid var(--line-subtle);
+  color: var(--text-muted);
+}
+
+.rail-health-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+
+.rail-health-dot.online {
+  background: var(--success-dot);
+}
+
+.rail-health-count {
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}

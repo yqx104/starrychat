@@ -35,7 +35,7 @@ export function InboxPanel({
         <h2>收件箱</h2>
       </div>
 
-      <div className="surface-card inbox-card">
+      <div className="surface-panel inbox-panel">
         {messages.length === 0 ? (
           <div className="empty-state">暂无消息</div>
         ) : (
@@ -67,8 +67,16 @@ export function InboxPanel({
 
         {(before || hasMore) && (
           <div className="pagination">
-            {before && <button onClick={onLatest}>返回最新</button>}
-            {hasMore && <button onClick={onOlder}>更早的消息 →</button>}
+            {before && (
+              <button type="button" onClick={onLatest}>
+                返回最新
+              </button>
+            )}
+            {hasMore && (
+              <button type="button" onClick={onOlder}>
+                更早的消息 →
+              </button>
+            )}
           </div>
         )}
       </div>

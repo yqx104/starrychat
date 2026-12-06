@@ -131,4 +131,23 @@ describe('adaptor workspace', () => {
     view.unmount();
     expect(signals.every((signal) => signal.aborted)).toBe(true);
   });
+
+  it('switches between agent management and empty credentials management tabs', async () => {
+    mockApi(() => undefined);
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Mia' });
+    expect(screen.getByRole('tab', { name: '管理 Agent' })).toHaveProperty('ariaSelected', 'true');
+    expect(screen.getByRole('tab', { name: 'Agent 执行' })).toHaveProperty('ariaSelected', 'true');
+    expect(screen.getByRole('complementary', { name: 'Agent 列表' })).toBeTruthy();
+
+    await user.click(screen.getByRole('tab', { name: '凭据管理' }));
+    expect(screen.getByRole('tab', { name: '凭据管理' })).toHaveProperty('ariaSelected', 'true');
+    expect(screen.queryByRole('complementary', { name: 'Agent 列表' })).toBeNull();
+    expect(screen.getByRole('heading', { level: 1, name: '凭据管理' })).toBeTruthy();
+
+    await user.click(screen.getByRole('tab', { name: '管理 Agent' }));
+    expect(screen.getByRole('complementary', { name: 'Agent 列表' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Mia' })).toBeTruthy();
+  });
 });

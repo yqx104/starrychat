@@ -1,8 +1,10 @@
 @import "./globals.css";
+@import "../components/NavRail.css";
 @import "../app/layout.css";
 @import "../features/agents/AgentList.css";
 @import "../features/agents/AgentHeader.css";
 @import "../features/agents/AgentConnectDialog.css";
+@import "../features/credentials/CredentialsPanel.css";
 @import "../features/runtime/runtime.css";
 @import "../features/inbox/InboxPanel.css";
 @import "./states.css";

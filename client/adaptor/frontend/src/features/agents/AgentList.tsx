@@ -1,4 +1,5 @@
 import type { Agent, Config, HarnessInfo } from '../../api/types';
+import { BrandMark } from '../../components/BrandMark';
 import { connectionLabels, harnessLabel } from './labels';
 
 export function AgentList({
@@ -24,32 +25,21 @@ export function AgentList({
     : undefined;
 
   return (
-    <aside className="sidebar">
-      <div className="sidebar-brand">
-        <span className="brand-mark" aria-hidden="true">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
-            <path
-              d="M12 3L14.6 9.4L21 12L14.6 14.6L12 21L9.4 14.6L3 12L9.4 9.4L12 3Z"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinejoin="round"
-            />
-          </svg>
-        </span>
-        <div>
-          <strong>StarryChat</strong>
-          <small>LOCAL ADAPTOR</small>
+    <aside className="sidebar" aria-label="Agent 列表">
+      <div className="sidebar-header">
+        <div className="sidebar-heading">
+          <div className="sidebar-brand-mobile">
+            <BrandMark size="small" />
+          </div>
+          <h2>Agent 列表</h2>
+          <span className="directory-count">{agents.length}</span>
         </div>
+        <button type="button" className="small sidebar-connect-btn" onClick={onConnect}>
+          ＋ 接入账号
+        </button>
       </div>
 
       <div className="sidebar-body">
-        <div className="section-heading">
-          <h2>本机 Agent</h2>
-          <button className="small" onClick={onConnect}>
-            ＋ 接入账号
-          </button>
-        </div>
-
         <div className="agent-list">
           {loading ? (
             <p className="hint">加载中…</p>
@@ -58,6 +48,7 @@ export function AgentList({
           ) : (
             agents.map((agent) => (
               <button
+                type="button"
                 key={agent.agent_id}
                 className={`agent-row ${selected === agent.agent_id ? 'selected' : ''}`}
                 onClick={() => onSelect(agent.agent_id)}
