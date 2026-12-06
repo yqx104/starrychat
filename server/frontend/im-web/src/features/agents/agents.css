@@ -1,92 +1,116 @@
-.manage-agent-entry {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  margin: 16px 7px 0;
-  padding: 10px;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--secondary);
-  text-align: left;
-  font-size: 0.8125rem;
-}
-.manage-agent-entry:hover {
-  background: #ffffff07;
-  color: var(--text);
-}
-.manage-agent-entry svg {
-  width: 16px;
-  height: 16px;
-}
 .agent-list-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin: 24px 0 18px;
+  margin-bottom: 14px;
 }
-.agent-list-heading p {
-  color: var(--muted);
-  font-size: 0.8125rem;
-  line-height: 1.7;
+
+.agent-count-summary {
+  font-size: var(--text-meta);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
 }
-.agent-list-heading .button {
-  white-space: nowrap;
-  padding: 9px 12px;
-}
-.agent-list-heading svg {
-  width: 15px;
-  height: 15px;
-}
+
 .agent-account-list {
-  border-top: 1px solid var(--line);
-  max-height: 340px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  background: rgba(5, 5, 6, 0.52);
+  max-height: 360px;
   overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
 }
+
 .agent-account-row {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 16px 0;
-  border-bottom: 1px solid var(--line);
+  padding: 13px 14px;
+  border-bottom: 1px solid var(--line-subtle);
+  transition: background-color var(--duration-fast) var(--ease);
 }
+
+.agent-account-row:last-child {
+  border-bottom: 0;
+}
+
+.agent-account-row:hover {
+  background: var(--bg-hover);
+}
+
 .agent-account-copy {
   display: flex;
   flex: 1;
   min-width: 0;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
 }
-.agent-account-copy strong,
-.agent-account-copy span {
+
+.agent-account-copy strong {
+  font-size: var(--text-ui);
+  color: var(--text-primary);
+  font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.agent-account-copy strong {
-  font-size: 0.875rem;
-  color: var(--text);
-  font-weight: 500;
+
+.agent-account-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
 }
-.agent-account-copy span {
+
+.agent-username {
+  font-family: var(--font-mono);
   font-size: 0.75rem;
-  color: var(--muted);
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
+
+.agent-date {
+  flex: none;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+.agent-account-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.agent-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 28px 16px 12px;
+  text-align: center;
+}
+
 .agent-state {
-  padding: 24px 0;
-  color: var(--muted);
-  font-size: 0.875rem;
-  line-height: 1.7;
+  padding: 12px 0;
+  color: var(--text-muted);
+  font-size: var(--text-ui);
+  line-height: 1.65;
 }
+
 .agent-field {
-  margin-top: 20px;
+  margin-top: 18px;
 }
+
+.agent-mono-input {
+  font-family: var(--font-mono);
+}
+
 @media (max-width: 480px) {
-  .agent-list-heading {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-  .agent-list-heading .button {
-    align-self: flex-end;
+  .agent-date {
+    display: none;
   }
 }

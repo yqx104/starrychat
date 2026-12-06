@@ -1,0 +1,92 @@
+:root {
+  color-scheme: dark;
+
+  /* Typography */
+  --font-sans:
+    "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB",
+    "Microsoft YaHei", sans-serif;
+  --font-mono: "JetBrains Mono", "SFMono-Regular", ui-monospace, Consolas, monospace;
+
+  --text-title: 1.0625rem;
+  --text-body: 0.9375rem;
+  --text-ui: 0.875rem;
+  --text-meta: 0.8125rem;
+
+  /* Pure Obsidian & Anodized Matte Graphite Luminance Hierarchy (Zero Cold-Blue Cast) */
+  --bg-rail: #050506;
+  --bg-sidebar: #0a0a0c;
+  --bg-canvas: #070709;
+  --bg-surface: #121215;
+  --bg-surface-raised: #18181c;
+  --bg-surface-elevated: #1c1c21;
+  --bg-hover: rgba(255, 255, 255, 0.045);
+  --bg-active: rgba(255, 255, 255, 0.085);
+  --bg-glass: rgba(14, 14, 17, 0.84);
+
+  /* Text tokens (WCAG AA+ on obsidian surfaces) */
+  --text-primary: #f4f4f5;
+  --text-secondary: #a8a8b2;
+  --text-muted: #7a7a85;
+
+  /* Machined Metal Hairlines & Bevels */
+  --line-subtle: rgba(255, 255, 255, 0.06);
+  --border-default: rgba(255, 255, 255, 0.095);
+  --border-strong: rgba(255, 255, 255, 0.165);
+  --highlight-top: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+
+  /* Brushed Platinum Primary Accent */
+  --accent: #f2f2f5;
+  --accent-hover: #ffffff;
+  --accent-fg: #08080a;
+  --accent-soft: rgba(255, 255, 255, 0.075);
+  --accent-soft-strong: rgba(255, 255, 255, 0.125);
+  --accent-text: #f4f4f5;
+  --accent-border: rgba(255, 255, 255, 0.24);
+
+  /* Subtle Warm Champagne Titanium Accent (Mentions, Quotes, Links, Highlights) */
+  --warm-accent: #d7b98c;
+  --warm-soft: rgba(215, 185, 140, 0.12);
+  --warm-soft-strong: rgba(215, 185, 140, 0.2);
+  --warm-border: rgba(215, 185, 140, 0.3);
+  --warm-text: #e8cfa6;
+
+  /* Semantic status */
+  --danger: #e57a7a;
+  --danger-soft: rgba(229, 122, 122, 0.12);
+  --danger-border: rgba(229, 122, 122, 0.26);
+  --danger-text: #f3b0b0;
+  --success: #7dd3a8;
+  --warning-text: #e6c68a;
+
+  /* Radii */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
+  --radius-pill: 999px;
+
+  /* Deep Soft Shadows */
+  --shadow-sm: 0 4px 14px rgba(0, 0, 0, 0.42);
+  --shadow-md: 0 14px 36px rgba(0, 0, 0, 0.56);
+  --shadow-lg: 0 28px 72px rgba(0, 0, 0, 0.78);
+
+  /* Motion */
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --duration-fast: 140ms;
+  --duration-base: 200ms;
+
+  /* Layout metrics */
+  --rail-width: 64px;
+  --sidebar-width: 296px;
+  --inspector-width: 316px;
+  --header-height: 60px;
+
+  font-family: var(--font-sans);
+  font-size: 16px;
+  color: var(--text-primary);
+  background: var(--bg-rail);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}

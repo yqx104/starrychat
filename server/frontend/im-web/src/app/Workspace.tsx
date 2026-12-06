@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, errorMessage } from '../api/client';
-import type { AgentAccount, Conversation, Participant } from '../api/types';
+import type { AgentAccount, Conversation, Message, Participant } from '../api/types';
+import { BrandMark } from '../components/BrandMark';
 import { Icon } from '../components/Icon';
 import { AgentManager } from '../features/agents/AgentManager';
-import type { SavedChatDraft } from '../features/chat/Composer';
 import { ChatView } from '../features/chat/ChatView';
+import type { SavedChatDraft } from '../features/chat/Composer';
 import { CreateGroupDialog } from '../features/conversations/CreateGroupDialog';
 import { Sidebar, type Section } from '../features/conversations/Sidebar';
 
@@ -22,6 +23,12 @@ export function Workspace({
   const [membersByConversation, setMembersByConversation] = useState<Record<string, Participant[]>>(
     {},
   );
+  const [latestMessageByConversation, setLatestMessageByConversation] = useState<
+    Record<string, Message>
+  >({});
+  const [draftPreviewByConversation, setDraftPreviewByConversation] = useState<
+    Record<string, string>
+  >({});
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [section, setSection] = useState<Section>('chats');
   const [mobileChat, setMobileChat] = useState(false);
@@ -36,6 +43,7 @@ export function Workspace({
   const [conversationError, setConversationError] = useState('');
   const draftStore = useRef(new Map<string, SavedChatDraft>());
   const initialized = useRef(false);
+
   useEffect(() => {
     if (!active || initialized.current) return;
     const controller = new AbortController();
@@ -83,9 +91,11 @@ export function Workspace({
       });
     return () => controller.abort();
   }, [version, active]);
+
   useEffect(() => {
     if (!active) setManagingAgents(false);
   }, [active]);
+
   useEffect(() => {
     if (
       selectedId &&
@@ -96,6 +106,7 @@ export function Workspace({
       if (!next) setMobileChat(false);
     }
   }, [conversations, selectedId]);
+
   const agentChanged = useCallback((agent: AgentAccount, conversation?: Conversation) => {
     const participant: Participant = {
       participant_id: agent.participant_id,
@@ -121,6 +132,7 @@ export function Workspace({
       }));
     }
   }, []);
+
   const upsert = useCallback(
     (conversation: Conversation) =>
       setConversations((current) => {
@@ -133,6 +145,7 @@ export function Workspace({
       }),
     [],
   );
+
   // A details read started before a visibility change must not undo that change.
   const updateDetails = useCallback(
     (conversation: Conversation) =>
@@ -145,16 +158,34 @@ export function Workspace({
       ),
     [],
   );
+
   const membersLoaded = useCallback(
     (id: string, members: Participant[]) =>
       setMembersByConversation((current) => ({ ...current, [id]: members })),
     [],
   );
+
+  const latestMessageLoaded = useCallback((conversationId: string, message: Message) => {
+    setLatestMessageByConversation((current) => {
+      const existing = current[conversationId];
+      if (existing && existing.message_seq >= message.message_seq) return current;
+      return { ...current, [conversationId]: message };
+    });
+  }, []);
+
+  const draftPreviewChanged = useCallback((conversationId: string, text: string) => {
+    setDraftPreviewByConversation((current) => {
+      if ((current[conversationId] ?? '') === text) return current;
+      return { ...current, [conversationId]: text };
+    });
+  }, []);
+
   const select = (id: string) => {
     setSelectedId(id);
     setSection('chats');
     setMobileChat(true);
   };
+
   const openDirect = async (agent: Participant) => {
     if (busyAgent !== null) return;
     setBusyAgent(agent.participant_id);
@@ -170,11 +201,13 @@ export function Workspace({
       setBusyAgent(null);
     }
   };
+
   const createGroup = async (title: string, ids: string[]) => {
     const conversation = await api.createGroup(title, ids);
     upsert(conversation);
     select(conversation.conversation_id);
   };
+
   const changeVisibility = async (conversation: Conversation, hidden: boolean) => {
     if (busyConversation !== null) return;
     setBusyConversation(conversation.conversation_id);
@@ -189,21 +222,21 @@ export function Workspace({
       setBusyConversation(null);
     }
   };
+
   const selected = conversations.find(
     (conversation) => conversation.conversation_id === selectedId && !conversation.hidden,
   );
-  if (loading || loadError)
+
+  if (loading || loadError) {
     return (
       <div className="connection-screen">
         <div className="connection-card">
-          <div className="brand-mark">
-            s<span>·</span>
-          </div>
+          <BrandMark size="large" />
           {loading ? (
             <>
               <div className="spinner" />
               <h1>正在连接对话空间</h1>
-              <p>正在获取会话与通讯录…</p>
+              <p>正在同步会话列表与通讯录…</p>
             </>
           ) : (
             <>
@@ -213,6 +246,7 @@ export function Workspace({
               <h1>暂时无法连接</h1>
               <p>{loadError}</p>
               <button
+                type="button"
                 className="button button--primary"
                 onClick={() => setVersion((value) => value + 1)}
               >
@@ -223,6 +257,8 @@ export function Workspace({
         </div>
       </div>
     );
+  }
+
   return (
     <div className={`workspace ${mobileChat ? 'workspace--mobile-chat' : ''}`}>
       {import.meta.env.VITE_IM_DEMO === 'true' && (
@@ -242,6 +278,8 @@ export function Workspace({
           conversations={conversations}
           participants={participants}
           membersByConversation={membersByConversation}
+          latestMessageByConversation={latestMessageByConversation}
+          draftPreviewByConversation={draftPreviewByConversation}
           selectedId={selectedId}
           onSelect={select}
           onCreate={() => setCreating(true)}
@@ -265,16 +303,23 @@ export function Workspace({
               participants={participants}
               onConversationChange={updateDetails}
               onMembersLoaded={membersLoaded}
+              onLatestMessage={latestMessageLoaded}
+              onDraftPreview={draftPreviewChanged}
+              onOpenDirect={(agent) => void openDirect(agent)}
               onBack={() => setMobileChat(false)}
             />
           ) : (
             <main className="chat-placeholder">
-              <Icon name="chat" />
+              <span className="placeholder-emblem" aria-hidden="true">
+                <Icon name="chat" />
+              </span>
               <h2>选择一个会话</h2>
+              <p>从左侧选择历史对话，或在通讯录中点击任意 Agent 发起单聊。</p>
             </main>
           )}
         </div>
       </div>
+
       {managingAgents && user.kind === 'human' && (
         <AgentManager
           user={user}
@@ -283,6 +328,7 @@ export function Workspace({
           onChanged={agentChanged}
         />
       )}
+
       {creating && (
         <CreateGroupDialog
           agents={participants.filter((p) => p.kind === 'agent')}

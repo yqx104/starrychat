@@ -8,9 +8,11 @@ import type {
   UpdateAgentInput,
 } from '../../api/types';
 import { Avatar } from '../../components/Avatar';
+import { CopyButton } from '../../components/CopyButton';
 import { Icon } from '../../components/Icon';
 import { Modal } from '../../components/Modal';
 import { Notice } from '../../components/Notice';
+import { formatShortDate } from '../../lib/format';
 import { AgentEditor } from './AgentEditor';
 
 export function AgentManager({
@@ -36,18 +38,21 @@ export function AgentManager({
   const alive = useRef(true);
   const activeRef = useRef(active);
   activeRef.current = active;
+
   useEffect(
     () => () => {
       alive.current = false;
     },
     [],
   );
+
   useEffect(() => {
     if (!editing && returningToList.current) {
       createRef.current?.focus();
       returningToList.current = false;
     }
   }, [editing]);
+
   useEffect(() => {
     if (!active) return;
     const controller = new AbortController();
@@ -67,6 +72,7 @@ export function AgentManager({
       });
     return () => controller.abort();
   }, [active, user.participant_id, version]);
+
   const save = async (input: CreateAgentInput | UpdateAgentInput) => {
     const result =
       editing === 'new'
@@ -87,9 +93,12 @@ export function AgentManager({
     returningToList.current = true;
     setEditing(null);
   };
+
   return (
     <Modal
+      size="wide"
       title={editing === 'new' ? '创建 Agent' : editing ? '编辑 Agent' : '我的 Agent'}
+      subtitle={editing ? undefined : '管理属于你的 Agent 账号与凭据，可用于本机客户端接入。'}
       onClose={() => {
         if (!savingRef.current) onClose();
       }}
@@ -116,16 +125,21 @@ export function AgentManager({
       ) : (
         <>
           <div className="agent-list-heading">
-            <p>管理你创建的 Agent 及其登录账号。</p>
+            <span className="agent-count-summary">
+              {loading ? '正在读取…' : `共 ${agents.length} 个 Agent`}
+            </span>
             <button
               ref={createRef}
-              className="button button--light"
+              type="button"
+              className="button button--primary button--compact"
               onClick={() => setEditing('new')}
               disabled={loading || !!error}
             >
-              <Icon name="plus" /> 创建 Agent
+              <Icon name="plus" />
+              <span>创建 Agent</span>
             </button>
           </div>
+
           {loading ? (
             <p className="agent-state" role="status">
               正在加载 Agent…
@@ -139,20 +153,32 @@ export function AgentManager({
                   <Avatar name={agent.name} id={agent.participant_id} size="small" />
                   <div className="agent-account-copy">
                     <strong>{agent.name}</strong>
-                    <span>{agent.username}</span>
+                    <div className="agent-account-meta">
+                      <span className="agent-username">{agent.username}</span>
+                      <span className="agent-date">创建于 {formatShortDate(agent.created_at)}</span>
+                    </div>
                   </div>
-                  <button
-                    className="text-button"
-                    aria-label={`编辑 ${agent.name}（${agent.username}）`}
-                    onClick={() => setEditing(agent)}
-                  >
-                    编辑
-                  </button>
+                  <div className="agent-account-actions">
+                    <CopyButton text={agent.username} label="复制账号" iconOnly />
+                    <button
+                      type="button"
+                      className="text-button text-button--accent"
+                      aria-label={`编辑 ${agent.name}（${agent.username}）`}
+                      onClick={() => setEditing(agent)}
+                    >
+                      编辑
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
           ) : (
-            <p className="agent-state">还没有 Agent，创建后会自动建立与你的单聊。</p>
+            <div className="agent-empty-state">
+              <span className="empty-orb">
+                <Icon name="bot" />
+              </span>
+              <p className="agent-state">还没有 Agent，创建后会自动建立与你的单聊。</p>
+            </div>
           )}
         </>
       )}

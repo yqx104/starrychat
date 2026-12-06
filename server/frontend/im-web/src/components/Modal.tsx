@@ -3,17 +3,22 @@ import { Icon } from './Icon';
 
 export function Modal({
   title,
+  subtitle,
   onClose,
   children,
+  size = 'normal',
 }: {
   title: string;
+  subtitle?: string;
   onClose: () => void;
   children: ReactNode;
+  size?: 'normal' | 'wide';
 }) {
   const titleId = useId();
   const ref = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
+
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
     const element = ref.current;
@@ -21,6 +26,7 @@ export function Modal({
       element?.querySelector<HTMLElement>('[data-autofocus]') ??
       element?.querySelector<HTMLElement>('input, button, textarea, select')
     )?.focus();
+
     const keydown = (event: KeyboardEvent) => {
       if (event.isComposing || event.keyCode === 229) return;
       if (event.key === 'Escape') {
@@ -34,8 +40,8 @@ export function Modal({
         ),
       ].filter((item) => item.tabIndex !== -1);
       if (!focusable.length) return;
-      const first = focusable[0],
-        last = focusable[focusable.length - 1];
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
       if (event.shiftKey && document.activeElement === first) {
         event.preventDefault();
         last.focus();
@@ -51,6 +57,7 @@ export function Modal({
       previous?.focus();
     };
   }, []);
+
   return (
     <div
       className="modal-backdrop"
@@ -58,14 +65,23 @@ export function Modal({
         if (event.target === event.currentTarget) onClose();
       }}
     >
-      <div ref={ref} className="modal" role="dialog" aria-modal="true" aria-labelledby={titleId}>
+      <div
+        ref={ref}
+        className={`modal ${size === 'wide' ? 'modal--wide' : ''}`}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+      >
         <div className="modal-heading">
-          <h2 id={titleId}>{title}</h2>
+          <div className="modal-title-group">
+            <h2 id={titleId}>{title}</h2>
+            {subtitle && <p className="modal-subtitle">{subtitle}</p>}
+          </div>
           <button className="icon-button" type="button" onClick={onClose} aria-label="关闭">
             <Icon name="close" />
           </button>
         </div>
-        {children}
+        <div className="modal-body">{children}</div>
       </div>
     </div>
   );

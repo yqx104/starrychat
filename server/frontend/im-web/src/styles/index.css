@@ -1,3 +1,4 @@
+@import "./tokens.css";
 @import "./workspace.css";
 @import "./navigation.css";
 @import "../features/chat/messages.css";

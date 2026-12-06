@@ -1,3 +1,4 @@
+import { BrandMark } from '../components/BrandMark';
 import { Icon } from '../components/Icon';
 import { AuthScreen } from '../features/auth/AuthScreen';
 import { useAuth } from '../features/auth/useAuth';
@@ -7,6 +8,7 @@ export function App() {
   const auth = useAuth();
   const { state } = auth;
   const user = state.status === 'authenticated' || state.status === 'reauth' ? state.user : null;
+
   return (
     <>
       {import.meta.env.VITE_IM_DEMO === 'true' && state.status !== 'authenticated' && (
@@ -37,13 +39,16 @@ export function App() {
         state.status === 'logoutFailed') && (
         <div className="connection-screen">
           <div className="connection-card">
-            <div className="brand-mark">
-              s<span>·</span>
-            </div>
+            <BrandMark size="large" />
             {state.status === 'checking' || state.status === 'signingOut' ? (
               <>
                 <div className="spinner" />
                 <h1>{state.status === 'checking' ? '正在恢复登录' : '正在退出登录'}</h1>
+                <p>
+                  {state.status === 'checking'
+                    ? '正在验证你的当前会话状态…'
+                    : '正在安全断开当前会话…'}
+                </p>
               </>
             ) : (
               <>
@@ -53,6 +58,7 @@ export function App() {
                 <h1>{state.status === 'logoutFailed' ? '退出未完成' : '暂时无法连接'}</h1>
                 <p>{state.message}</p>
                 <button
+                  type="button"
                   className="button button--primary"
                   onClick={state.status === 'logoutFailed' ? () => void auth.logout() : auth.retry}
                 >

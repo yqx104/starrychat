@@ -1,3 +1,5 @@
+import { Icon } from './Icon';
+
 export function Notice({
   text,
   onRetry,
@@ -9,9 +11,12 @@ export function Notice({
 }) {
   return (
     <div role="alert" className={`notice ${compact ? 'notice--compact' : ''}`}>
-      <span>{text}</span>
+      <span className="notice-lead">
+        <Icon name="alert" className="notice-icon" />
+        <span>{text}</span>
+      </span>
       {onRetry && (
-        <button type="button" onClick={onRetry}>
+        <button type="button" className="notice-action" onClick={onRetry}>
           重试
         </button>
       )}
