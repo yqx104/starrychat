@@ -5,10 +5,10 @@ import { Avatar } from '../../components/Avatar';
 import { Icon } from '../../components/Icon';
 import { Notice } from '../../components/Notice';
 import { conversationName } from '../conversations/labels';
+import type { SkinId } from '../settings/skins';
 import { Composer, type ComposerHandle, type SavedChatDraft } from './Composer';
 import { MembersPanel } from './MembersPanel';
 import { MessageList } from './MessageList';
-import { readSnowPreference, resetSharedSnowSimulation, writeSnowPreference } from './SnowOverlay';
 import { useMessages } from './useMessages';
 
 export function ChatView({
@@ -23,6 +23,7 @@ export function ChatView({
   onOpenDirect,
   onBack,
   draftStore,
+  skin = 'none',
 }: {
   active: boolean;
   currentUser: Participant;
@@ -35,6 +36,7 @@ export function ChatView({
   onOpenDirect?: (agent: Participant) => void;
   onBack: () => void;
   draftStore: Map<string, SavedChatDraft>;
+  skin?: SkinId;
 }) {
   const [members, setMembers] = useState<Participant[]>([]);
   const [membersLoading, setMembersLoading] = useState(true);
@@ -46,16 +48,9 @@ export function ChatView({
   const [searchQuery, setSearchQuery] = useState('');
   const [searchIndex, setSearchIndex] = useState(0);
   const [syncSpinning, setSyncSpinning] = useState(false);
-  const [snowEnabled, setSnowEnabled] = useState<boolean>(() => readSnowPreference());
   const detailsToggle = useRef<HTMLButtonElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const composerRef = useRef<ComposerHandle>(null);
-
-  const updateSnowEnabled = useCallback((next: boolean) => {
-    if (next) resetSharedSnowSimulation();
-    setSnowEnabled(next);
-    writeSnowPreference(next);
-  }, []);
 
   useEffect(() => {
     if (!showDetails) return;
@@ -248,17 +243,6 @@ export function ChatView({
                 )}
               </button>
             )}
-
-            <button
-              type="button"
-              className={`header-action ${snowEnabled ? 'is-active' : ''}`}
-              onClick={() => updateSnowEnabled(!snowEnabled)}
-              aria-label={snowEnabled ? '关闭飘雪动效' : '开启飘雪动效'}
-              aria-pressed={snowEnabled}
-              data-tooltip={snowEnabled ? '关闭飘雪' : '开启飘雪'}
-            >
-              <Icon name="snowflake" />
-            </button>
 
             <button
               type="button"
@@ -463,8 +447,7 @@ export function ChatView({
               onLatestMessage?.(conversation.conversation_id, message);
             }}
             disabled={dissolved}
-            snowEnabled={snowEnabled}
-            onHideSnow={() => updateSnowEnabled(false)}
+            snowEnabled={skin === 'winter'}
           />
         )}
       </div>

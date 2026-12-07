@@ -44,7 +44,6 @@ export function Composer({
   savedDraft,
   onDraftChange,
   snowEnabled = false,
-  onHideSnow,
   onSnowShake,
 }: {
   ref?: Ref<ComposerHandle>;
@@ -59,7 +58,6 @@ export function Composer({
   savedDraft?: Draft;
   onDraftChange?: (draft: Draft) => void;
   snowEnabled?: boolean;
-  onHideSnow?: () => void;
   onSnowShake?: (kind: 'type' | 'send') => void;
 }) {
   const [draft, setDraft] = useState<Draft>(() => savedDraft ?? { text: '', mentions: [] });
@@ -343,22 +341,7 @@ export function Composer({
     <form className="composer-wrap" onSubmit={submit}>
       {error && <Notice text={error} compact />}
       <div className="composer-stage">
-        {snowEnabled && (
-          <>
-            <SnowOverlay ref={snowOverlayRef} composerBoxRef={composerBoxRef} />
-            {onHideSnow && (
-              <button
-                type="button"
-                className="snow-hide-pill"
-                onClick={onHideSnow}
-                aria-label="隐藏飘雪"
-              >
-                <span>隐藏飘雪</span>
-                <Icon name="close" />
-              </button>
-            )}
-          </>
-        )}
+        {snowEnabled && <SnowOverlay ref={snowOverlayRef} composerBoxRef={composerBoxRef} />}
         <div ref={composerBoxRef} className={`composer ${snowEnabled ? 'composer--snow' : ''}`}>
           {snowEnabled && (
             <div

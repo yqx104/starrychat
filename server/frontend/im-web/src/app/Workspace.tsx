@@ -6,8 +6,11 @@ import { Icon } from '../components/Icon';
 import { AgentManager } from '../features/agents/AgentManager';
 import { ChatView } from '../features/chat/ChatView';
 import type { SavedChatDraft } from '../features/chat/Composer';
+import { resetSharedSnowSimulation } from '../features/chat/SnowOverlay';
 import { CreateGroupDialog } from '../features/conversations/CreateGroupDialog';
 import { Sidebar, type Section } from '../features/conversations/Sidebar';
+import { SettingsView } from '../features/settings/SettingsView';
+import { readSkinPreference, writeSkinPreference, type SkinId } from '../features/settings/skins';
 
 export function Workspace({
   user,
@@ -37,6 +40,8 @@ export function Workspace({
   const [version, setVersion] = useState(0);
   const [creating, setCreating] = useState(false);
   const [managingAgents, setManagingAgents] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [skin, setSkin] = useState<SkinId>(() => readSkinPreference());
   const [busyAgent, setBusyAgent] = useState<string | null>(null);
   const [contactError, setContactError] = useState('');
   const [busyConversation, setBusyConversation] = useState<string | null>(null);
@@ -93,8 +98,21 @@ export function Workspace({
   }, [version, active]);
 
   useEffect(() => {
-    if (!active) setManagingAgents(false);
+    if (!active) {
+      setManagingAgents(false);
+      setSettingsOpen(false);
+    }
   }, [active]);
+
+  const updateSkin = useCallback((next: SkinId) => {
+    setSkin((prev) => {
+      if (next === 'winter' && prev !== 'winter') {
+        resetSharedSnowSimulation();
+      }
+      return next;
+    });
+    writeSkinPreference(next);
+  }, []);
 
   useEffect(() => {
     if (
@@ -266,59 +284,70 @@ export function Workspace({
           演示预览 · 以下为示例数据，不连接真实业务
         </div>
       )}
-      <div className="workspace-layout">
-        <Sidebar
+      {settingsOpen ? (
+        <SettingsView
           user={user}
-          onLogout={onLogout}
-          section={section}
-          setSection={(next) => {
-            setSection(next);
-            setMobileChat(false);
-          }}
-          conversations={conversations}
-          participants={participants}
-          membersByConversation={membersByConversation}
-          latestMessageByConversation={latestMessageByConversation}
-          draftPreviewByConversation={draftPreviewByConversation}
-          selectedId={selectedId}
-          onSelect={select}
-          onCreate={() => setCreating(true)}
-          onManageAgents={() => setManagingAgents(true)}
-          onOpenDirect={openDirect}
-          busyAgent={busyAgent}
-          contactError={contactError}
-          onOpenGroup={(conversation) => void changeVisibility(conversation, false)}
-          onHide={(conversation) => void changeVisibility(conversation, true)}
-          busyConversation={busyConversation}
-          conversationError={conversationError}
+          skin={skin}
+          onSelectSkin={updateSkin}
+          onBack={() => setSettingsOpen(false)}
         />
-        <div className="workspace-content">
-          {selected ? (
-            <ChatView
-              key={selected.conversation_id}
-              draftStore={draftStore.current}
-              active={active}
-              currentUser={user}
-              conversation={selected}
-              participants={participants}
-              onConversationChange={updateDetails}
-              onMembersLoaded={membersLoaded}
-              onLatestMessage={latestMessageLoaded}
-              onDraftPreview={draftPreviewChanged}
-              onOpenDirect={(agent) => void openDirect(agent)}
-              onBack={() => setMobileChat(false)}
-            />
-          ) : (
-            <main className="chat-placeholder">
-              <span className="placeholder-emblem" aria-hidden="true">
-                <Icon name="chat" />
-              </span>
-              <h2>选择一个会话</h2>
-              <p>从左侧选择历史对话，或在通讯录中点击任意 Agent 发起单聊。</p>
-            </main>
-          )}
+      ) : (
+        <div className="workspace-layout">
+          <Sidebar
+            user={user}
+            onLogout={onLogout}
+            onOpenSettings={() => setSettingsOpen(true)}
+            section={section}
+            setSection={(next) => {
+              setSection(next);
+              setMobileChat(false);
+            }}
+            conversations={conversations}
+            participants={participants}
+            membersByConversation={membersByConversation}
+            latestMessageByConversation={latestMessageByConversation}
+            draftPreviewByConversation={draftPreviewByConversation}
+            selectedId={selectedId}
+            onSelect={select}
+            onCreate={() => setCreating(true)}
+            onManageAgents={() => setManagingAgents(true)}
+            onOpenDirect={openDirect}
+            busyAgent={busyAgent}
+            contactError={contactError}
+            onOpenGroup={(conversation) => void changeVisibility(conversation, false)}
+            onHide={(conversation) => void changeVisibility(conversation, true)}
+            busyConversation={busyConversation}
+            conversationError={conversationError}
+          />
+          <div className="workspace-content">
+            {selected ? (
+              <ChatView
+                key={selected.conversation_id}
+                draftStore={draftStore.current}
+                active={active}
+                currentUser={user}
+                conversation={selected}
+                participants={participants}
+                skin={skin}
+                onConversationChange={updateDetails}
+                onMembersLoaded={membersLoaded}
+                onLatestMessage={latestMessageLoaded}
+                onDraftPreview={draftPreviewChanged}
+                onOpenDirect={(agent) => void openDirect(agent)}
+                onBack={() => setMobileChat(false)}
+              />
+            ) : (
+              <main className="chat-placeholder">
+                <span className="placeholder-emblem" aria-hidden="true">
+                  <Icon name="chat" />
+                </span>
+                <h2>选择一个会话</h2>
+                <p>从左侧选择历史对话，或在通讯录中点击任意 Agent 发起单聊。</p>
+              </main>
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
       {managingAgents && user.kind === 'human' && (
         <AgentManager

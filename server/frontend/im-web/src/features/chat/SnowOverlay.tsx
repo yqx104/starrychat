@@ -13,27 +13,6 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
-const SNOW_STORAGE_KEY = 'starrychat.snow_enabled';
-
-export function readSnowPreference(): boolean {
-  try {
-    const saved = window.localStorage.getItem(SNOW_STORAGE_KEY);
-    if (saved === 'false') return false;
-    if (saved === 'true') return true;
-  } catch {
-    // Ignore storage access errors in restricted environments.
-  }
-  return true;
-}
-
-export function writeSnowPreference(enabled: boolean) {
-  try {
-    window.localStorage.setItem(SNOW_STORAGE_KEY, enabled ? 'true' : 'false');
-  } catch {
-    // Ignore storage access errors.
-  }
-}
-
 let sharedSimulation = new SnowSimulation();
 
 export function resetSharedSnowSimulation() {

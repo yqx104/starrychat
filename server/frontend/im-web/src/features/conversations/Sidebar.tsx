@@ -24,6 +24,7 @@ function summarizeMessage(text: string): string {
 export function Sidebar({
   user,
   onLogout,
+  onOpenSettings,
   section,
   setSection,
   conversations,
@@ -45,6 +46,7 @@ export function Sidebar({
 }: {
   user: Participant;
   onLogout: () => void;
+  onOpenSettings?: () => void;
   section: Section;
   setSection: (section: Section) => void;
   conversations: Conversation[];
@@ -388,15 +390,28 @@ export function Sidebar({
             <strong>{user.name}</strong>
             <span>{user.kind === 'human' ? '个人工作空间' : 'Agent 身份'}</span>
           </div>
-          <button
-            type="button"
-            className="icon-button profile-logout"
-            onClick={onLogout}
-            aria-label="退出登录"
-            data-tooltip="退出登录"
-          >
-            <Icon name="logout" />
-          </button>
+          <div className="profile-actions">
+            {onOpenSettings && (
+              <button
+                type="button"
+                className="icon-button profile-settings"
+                onClick={onOpenSettings}
+                aria-label="设置"
+                data-tooltip="设置"
+              >
+                <Icon name="settings" />
+              </button>
+            )}
+            <button
+              type="button"
+              className="icon-button profile-logout"
+              onClick={onLogout}
+              aria-label="退出登录"
+              data-tooltip="退出登录"
+            >
+              <Icon name="logout" />
+            </button>
+          </div>
         </footer>
       </div>
     </div>
