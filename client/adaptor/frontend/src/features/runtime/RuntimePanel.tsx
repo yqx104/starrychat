@@ -67,6 +67,43 @@ function eventDetail(event: ExecutionEvent): string | undefined {
   return undefined;
 }
 
+const PREVIEW_CHARS = 200;
+const previewCache = new WeakMap<ExecutionEvent, string>();
+
+function singleLine(value: string): string {
+  return value
+    .slice(0, PREVIEW_CHARS * 4)
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, PREVIEW_CHARS);
+}
+
+// Tool arguments arrive as pretty-printed JSON; show their scalar values instead of the braces.
+function toolArgsPreview(detail: string): string {
+  let args: unknown;
+  try {
+    args = JSON.parse(detail);
+  } catch {
+    return singleLine(detail);
+  }
+  if (!args || typeof args !== 'object' || Array.isArray(args)) return singleLine(detail);
+  const fields = Object.entries(args).filter(
+    ([, value]) => value !== null && typeof value !== 'object',
+  );
+  if (fields.length === 1 && typeof fields[0][1] === 'string') return singleLine(fields[0][1]);
+  return singleLine(fields.map(([key, value]) => `${key}: ${String(value)}`).join(', '));
+}
+
+// One-line summary shown on collapsed rows; the full detail stays behind the toggle.
+function eventPreview(event: ExecutionEvent, detail: string): string {
+  const cached = previewCache.get(event);
+  if (cached !== undefined) return cached;
+  const preview =
+    event.type === 'tool' && event.phase === 'start' ? toolArgsPreview(detail) : singleLine(detail);
+  previewCache.set(event, preview);
+  return preview;
+}
+
 function eventTitle(event: ExecutionEvent): string {
   switch (event.type) {
     case 'user':
@@ -389,6 +426,9 @@ export function RuntimePanel({
                       <span className="event-label">{eventTitle(event)}</span>
                       {badge && <span className={`event-badge ${badge.tone}`}>{badge.text}</span>}
                       {inlineNote && <span className="event-detail">{inlineNote}</span>}
+                      {expandable && !expanded && (
+                        <span className="event-preview">{eventPreview(event, detail)}</span>
+                      )}
                       {expandable && (
                         <span
                           className={`event-chevron${expanded ? ' expanded' : ''}`}

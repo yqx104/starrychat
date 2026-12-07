@@ -257,7 +257,8 @@
 }
 
 .execution-item.error .event-label,
-.execution-item.error .event-detail {
+.execution-item.error .event-detail,
+.execution-item.error .event-preview {
   color: var(--danger-text);
 }
 
@@ -288,6 +289,15 @@
 .execution-event .event-detail {
   color: var(--text-secondary);
   min-width: 0;
+}
+
+.event-preview {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text-muted);
 }
 
 .event-chevron {

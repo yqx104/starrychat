@@ -33,15 +33,17 @@ describe('runtime session', () => {
     });
     const view = render(<RuntimePanel agent={mia} messages={[]} />);
     await act(async () => {});
-    // Replies start collapsed by default; expand to inspect live updates.
+    // Replies start collapsed with a one-line preview; expand to inspect live updates.
     const row = screen.getByRole('button', { name: /回复正文/ });
     expect(row.getAttribute('aria-expanded')).toBe('false');
-    expect(screen.queryByText('第一段')).toBeNull();
+    expect(row.querySelector('.event-preview')?.textContent).toBe('第一段');
+    expect(view.container.querySelector('.execution-detail-panel')).toBeNull();
     expect(screen.getByText('部分较早实时事件已超出内存缓存范围。')).toBeTruthy();
 
     await act(async () => {
       row.click();
     });
+    expect(row.querySelector('.event-preview')).toBeNull();
     expect(screen.getByText('第一段')).toBeTruthy();
 
     await act(async () => {
@@ -140,7 +142,10 @@ describe('runtime session', () => {
     const toolCallBtn = screen.getByRole('button', { name: /工具调用 · web_search/ });
     const toolResultBtn = screen.getByRole('button', { name: /工具结果 · web_search/ });
     expect(screen.getByText('成功 14.5s')).toBeTruthy();
-    expect(screen.queryByText('先查搜索再决定是否抓取')).toBeNull();
+    // Collapsed rows preview their content on one line; tool arguments are summarised from JSON.
+    expect(thinkingBtn.querySelector('.event-preview')?.textContent).toBe('先查搜索再决定是否抓取');
+    expect(toolCallBtn.querySelector('.event-preview')?.textContent).toBe('杭州天气');
+    expect(document.querySelector('.execution-detail-panel')).toBeNull();
     expect(screen.queryByText('{"query":"杭州天气"}')).toBeNull();
 
     // Clicking expands detail panels.
@@ -161,6 +166,51 @@ describe('runtime session', () => {
       '/sessions/session-id/history?limit=40',
       '/sessions/session-id/history?limit=40&before=120',
     ]);
+  });
+
+  it('summarises collapsed rows on a single line', async () => {
+    const entry = (key: string, fields: Record<string, unknown>) => ({
+      key,
+      at: 1796549490000,
+      status: 'done',
+      source: 'history',
+      ...fields,
+    });
+    mockApi((path) => {
+      if (path.includes('/events?')) {
+        return { epoch: 'boot-1', truncated: false, has_history: true, events: [] };
+      }
+      if (path.includes('/history?')) {
+        return {
+          entries: [
+            entry('hist:u:0', { type: 'user', detail: '第一行\n\n   第二行' }),
+            entry('hist:a:0', {
+              type: 'tool',
+              phase: 'start',
+              tool: 'read',
+              detail: JSON.stringify({ path: 'src/a.ts', offset: 10, limit: null }, null, 2),
+            }),
+            entry('hist:a:1', {
+              type: 'tool',
+              phase: 'start',
+              tool: 'edit',
+              detail: JSON.stringify({ path: 'src/b.ts', edits: [{ oldText: 'x' }] }, null, 2),
+            }),
+            entry('hist:f:0', { type: 'text', text: '长'.repeat(1000) }),
+          ],
+          next_before: null,
+          has_more: false,
+        };
+      }
+    });
+    render(<RuntimePanel agent={mia} messages={[]} />);
+    const preview = async (name: RegExp) =>
+      (await screen.findByRole('button', { name })).querySelector('.event-preview')?.textContent;
+
+    expect(await preview(/用户输入/)).toBe('第一行 第二行');
+    expect(await preview(/工具调用 · read/)).toBe('path: src/a.ts, offset: 10');
+    expect(await preview(/工具调用 · edit/)).toBe('src/b.ts');
+    expect(await preview(/回复正文/)).toBe('长'.repeat(200));
   });
 
   it('follows new live events at the bottom and offers a jump back after the reader scrolls up', async () => {
