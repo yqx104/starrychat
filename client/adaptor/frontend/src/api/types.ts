@@ -96,13 +96,21 @@ export interface MainSession {
   };
 }
 export interface ExecutionEvent {
-  id: number;
+  key?: string;
+  id?: number;
   at: number;
   type: string;
   text?: string;
+  detail?: string;
+  detailTruncated?: boolean;
   tool?: string;
+  callId?: string;
   phase?: string;
+  status?: 'streaming' | 'done' | 'error';
+  isError?: boolean;
+  durationMs?: number;
   pending?: number;
+  source?: 'live' | 'history';
 }
 
 export interface InboxPage {
@@ -113,6 +121,12 @@ export interface EventPage {
   epoch: string;
   events: ExecutionEvent[];
   truncated: boolean;
+  has_history?: boolean;
+}
+export interface HistoryPage {
+  entries: ExecutionEvent[];
+  next_before: string | null;
+  has_more: boolean;
 }
 export interface AgentCredentials {
   username: string;

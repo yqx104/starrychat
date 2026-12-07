@@ -1,7 +1,8 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Agent, ExecutionEvent, InboxItem } from '../../api/types';
 import { Modal } from '../../components/Modal';
 import { HarnessConfigDialog } from '../harness/HarnessConfigDialog';
-import { useRuntime } from './useRuntime';
+import { executionEventKey, useRuntime } from './useRuntime';
 
 const sessionLabels: Record<string, string> = {
   unconfigured: '待配置',
@@ -23,20 +24,73 @@ const phases: Record<string, string> = {
   compaction_end: '上下文压缩结束',
   retry_start: '正在重试模型请求',
   retry_end: '模型请求重试结束',
-  start: '开始',
+  start: '调用',
   update: '进行中',
-  end: '结束',
+  end: '结果',
 };
 
-function grouped(events: ExecutionEvent[]) {
-  const result: ExecutionEvent[] = [];
-  for (const event of events) {
-    const last = result.at(-1);
-    if (last?.type === 'text' && event.type === 'text')
-      last.text = (last.text ?? '') + (event.text ?? '');
-    else result.push({ ...event });
+function formatTime(at: number): string {
+  if (!at) return '--:--:--';
+  const date = new Date(at);
+  const now = new Date();
+  const time = date.toLocaleTimeString('zh-CN', { hour12: false });
+  if (
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate()
+  ) {
+    return time;
   }
-  return result;
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${month}-${day} ${time}`;
+}
+
+function formatDuration(durationMs?: number): string {
+  if (durationMs === undefined || !Number.isFinite(durationMs)) return '';
+  if (durationMs < 1000) return `${Math.round(durationMs)}ms`;
+  return `${(durationMs / 1000).toFixed(1)}s`;
+}
+
+function eventDetail(event: ExecutionEvent): string | undefined {
+  if (typeof event.detail === 'string' && event.detail.length > 0) return event.detail;
+  if (event.type === 'text' && typeof event.text === 'string' && event.text.length > 0) {
+    return event.text;
+  }
+  return undefined;
+}
+
+function eventTitle(event: ExecutionEvent): string {
+  switch (event.type) {
+    case 'user':
+      return '用户输入';
+    case 'thinking':
+      return '思考';
+    case 'text':
+      return '回复正文';
+    case 'tool':
+      if (event.phase === 'start') return `工具调用 · ${event.tool ?? ''}`;
+      if (event.phase === 'end') return `工具结果 · ${event.tool ?? ''}`;
+      return `${event.tool ?? '工具'} · ${phases[event.phase ?? ''] ?? event.phase ?? ''}`;
+    case 'queue':
+      return `待消费输入：${event.pending ?? 0}`;
+    case 'error':
+      return '执行异常';
+    default:
+      return phases[event.phase ?? ''] ?? event.type;
+  }
+}
+
+function eventBadge(
+  event: ExecutionEvent,
+): { text: string; tone: 'muted' | 'live' | 'error' } | null {
+  if (event.status === 'streaming') return { text: '进行中', tone: 'live' };
+  if (event.type === 'tool' && event.phase === 'end') {
+    const dur = formatDuration(event.durationMs);
+    if (event.isError) return { text: dur ? `失败 ${dur}` : '失败', tone: 'error' };
+    return { text: dur ? `成功 ${dur}` : '成功', tone: 'muted' };
+  }
+  return null;
 }
 
 export function RuntimePanel({
@@ -54,6 +108,11 @@ export function RuntimePanel({
     view,
     setView,
     events,
+    historyCount,
+    hasMoreHistory,
+    loadingHistory,
+    historyLoadedOnce,
+    loadOlderHistory,
     truncated,
     error,
     setError,
@@ -65,6 +124,52 @@ export function RuntimePanel({
     abort,
     recover,
   } = useRuntime(agent.agent_id, agent.enabled);
+
+  const [expandedKeys, setExpandedKeys] = useState<Set<string>>(() => new Set());
+  const boxRef = useRef<HTMLDivElement>(null);
+  const prevHistoryCountRef = useRef(0);
+  const prevScrollHeightRef = useRef(0);
+
+  useEffect(() => {
+    setExpandedKeys(new Set());
+    prevHistoryCountRef.current = 0;
+    prevScrollHeightRef.current = 0;
+  }, [agent.agent_id]);
+
+  // Preserve viewport anchor when older history entries are prepended at the top.
+  useLayoutEffect(() => {
+    const box = boxRef.current;
+    const prevCount = prevHistoryCountRef.current;
+    prevHistoryCountRef.current = historyCount;
+    if (!box) return;
+    if (prevCount > 0 && historyCount > prevCount && prevScrollHeightRef.current > 0) {
+      const delta = box.scrollHeight - prevScrollHeightRef.current;
+      if (delta > 0) box.scrollTop += delta;
+    }
+    prevScrollHeightRef.current = box.scrollHeight;
+  }, [historyCount]);
+
+  function triggerLoadOlder() {
+    if (boxRef.current) prevScrollHeightRef.current = boxRef.current.scrollHeight;
+    loadOlderHistory();
+  }
+
+  function handleExecutionScroll() {
+    const box = boxRef.current;
+    if (!box || !hasMoreHistory || loadingHistory) return;
+    if (box.scrollTop < 48) {
+      triggerLoadOlder();
+    }
+  }
+
+  function toggleExpanded(key: string) {
+    setExpandedKeys((current) => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
 
   const issues = messages.filter((item) => ['rejected', 'needs_recovery'].includes(item.state));
   const status = view?.status ?? agent.session_status;
@@ -182,34 +287,103 @@ export function RuntimePanel({
         <div className="execution-section">
           <div className="execution-header">
             <h3>执行过程</h3>
-            {truncated && <span className="truncated-note">部分较早事件已超出缓存范围。</span>}
+            {truncated && !hasMoreHistory && (
+              <span className="truncated-note">部分较早实时事件已超出内存缓存范围。</span>
+            )}
           </div>
 
-          <div className="execution-box" aria-live="polite">
+          <div
+            ref={boxRef}
+            className="execution-box"
+            aria-live="polite"
+            onScroll={handleExecutionScroll}
+          >
+            {(loadingHistory || hasMoreHistory || (historyLoadedOnce && events.length > 0)) && (
+              <div className="history-loader">
+                {loadingHistory ? (
+                  <span className="history-loader-note">正在加载更早历史…</span>
+                ) : hasMoreHistory ? (
+                  <button
+                    type="button"
+                    className="history-loader-button"
+                    onClick={triggerLoadOlder}
+                  >
+                    加载更早历史
+                  </button>
+                ) : (
+                  <span className="history-loader-note">已显示全部历史</span>
+                )}
+              </div>
+            )}
+
             {events.length === 0 ? (
-              <div className="empty-state">暂无执行记录</div>
+              <div className="empty-state">
+                {loadingHistory ? '正在加载会话历史…' : '暂无执行记录'}
+              </div>
             ) : (
-              grouped(events).map((event) => (
-                <div key={event.id} className={`execution-event ${event.type}`}>
-                  {event.type === 'text' ? (
-                    <pre>{event.text}</pre>
-                  ) : (
-                    <>
-                      <time>
-                        {new Date(event.at).toLocaleTimeString('zh-CN', { hour12: false })}
-                      </time>
-                      <span className="event-label">
-                        {event.type === 'tool'
-                          ? `${event.tool} · ${phases[event.phase ?? ''] ?? event.phase}`
-                          : event.type === 'queue'
-                            ? `待消费输入：${event.pending}`
-                            : (phases[event.phase ?? ''] ?? '')}
+              events.map((event, index) => {
+                const key = executionEventKey(event, index);
+                const detail = eventDetail(event);
+                const expandable = detail !== undefined;
+                const expanded = expandable && expandedKeys.has(key);
+                const badge = eventBadge(event);
+                const inlineNote =
+                  !expandable && event.type !== 'text' && event.text ? event.text : undefined;
+                const rowTone =
+                  event.type === 'error' || event.isError
+                    ? 'error'
+                    : event.type === 'thinking'
+                      ? 'thinking'
+                      : event.type === 'user'
+                        ? 'user'
+                        : event.type === 'text'
+                          ? 'reply'
+                          : event.type;
+
+                const rowContent = (
+                  <>
+                    <time>{formatTime(event.at)}</time>
+                    <span className="event-label">{eventTitle(event)}</span>
+                    {badge && <span className={`event-badge ${badge.tone}`}>{badge.text}</span>}
+                    {inlineNote && <span className="event-detail">{inlineNote}</span>}
+                    {expandable && (
+                      <span
+                        className={`event-chevron${expanded ? ' expanded' : ''}`}
+                        aria-hidden="true"
+                      >
+                        ▸
                       </span>
-                      {event.text && <span className="event-detail">{event.text}</span>}
-                    </>
-                  )}
-                </div>
-              ))
+                    )}
+                  </>
+                );
+
+                return (
+                  <div key={key} className={`execution-item ${rowTone}`}>
+                    {expandable ? (
+                      <button
+                        type="button"
+                        className="execution-event execution-row-toggle"
+                        aria-expanded={expanded}
+                        onClick={() => toggleExpanded(key)}
+                      >
+                        {rowContent}
+                      </button>
+                    ) : (
+                      <div className="execution-event">{rowContent}</div>
+                    )}
+                    {expanded && detail !== undefined && (
+                      <div className="execution-detail-panel">
+                        <pre>{detail}</pre>
+                        {event.detailTruncated && (
+                          <div className="execution-detail-truncated">
+                            内容过长已截断，完整记录请查看会话历史文件。
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })
             )}
           </div>
         </div>

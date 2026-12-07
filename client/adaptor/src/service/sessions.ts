@@ -1,18 +1,36 @@
 import { randomUUID } from 'node:crypto';
 import { APIError } from '../model/errors.ts';
 import { ConfigurationError, RestartRequiredError, errorMessage, type Harness, type HarnessContext,
-  type SecretStore, type Session, type SessionConfig, type SessionEvent, type SessionState, type StoredConfiguration } from '@starrychat/adaptor-contracts';
+  type HistoryPage, type SecretStore, type Session, type SessionConfig, type SessionEvent, type SessionState, type StoredConfiguration } from '@starrychat/adaptor-contracts';
 import type { Config } from '../config/config.ts';
 import { Store } from '../repository/store.ts';
 import type { SessionRecord } from '../model/types.ts';
 import { formatInput } from './input.ts';
 import { agentDirectories, prepareAgentDirectories } from './directories.ts';
 
+const MAX_LIVE_EVENTS = 300;
+const MAX_DETAIL_CHARS = 32_768;
+
 export interface Runtime {
   session: Session | null; record: SessionRecord; ready: boolean; status: string;
   error: string | null; state?: SessionState; revokeSecrets?: () => void;
 }
-export interface DisplayEvent extends SessionEvent { id: number; at: number }
+export interface DisplayEvent extends SessionEvent {
+  key: string;
+  id: number;
+  at: number;
+  status?: 'streaming' | 'done' | 'error';
+  source: 'live' | 'history';
+}
+interface SessionTimeline {
+  entries: DisplayEvent[];
+  activeBlocks: Map<string, DisplayEvent>;
+  historyWatermark: string | null;
+  watermarkInitialized: boolean;
+  droppedLive: boolean;
+  droppedThrough: number;
+  keySequence: number;
+}
 
 export class Sessions {
   private store: Store;
@@ -20,8 +38,7 @@ export class Sessions {
   private harnesses: readonly Harness[];
   private runtimes = new Map<string, Runtime>();
   private operations = new Map<string, Promise<void>>();
-  private events = new Map<string, DisplayEvent[]>();
-  private droppedThrough = new Map<string, number>();
+  private timelines = new Map<string, SessionTimeline>();
   private sequence = 0;
   private closed = false;
   onReady: (agentId: string) => void = () => {};
@@ -203,19 +220,172 @@ export class Sessions {
       session: { session_id: record.session_id, harness: record.harness, cwd: record.cwd,
         history: harness?.describeSession(nativeRef).history ?? null } };
   }
+  private timelineFor(sessionId: string): SessionTimeline {
+    let timeline = this.timelines.get(sessionId);
+    if (!timeline) {
+      timeline = {
+        entries: [],
+        activeBlocks: new Map(),
+        historyWatermark: null,
+        watermarkInitialized: false,
+        droppedLive: false,
+        droppedThrough: 0,
+        keySequence: 0,
+      };
+      this.timelines.set(sessionId, timeline);
+    }
+    return timeline;
+  }
+  private hasHistoryFor(record: SessionRecord, timeline: SessionTimeline): boolean {
+    if (timeline.droppedLive) return true;
+    if (timeline.watermarkInitialized) return timeline.historyWatermark !== null;
+    const harness = this.harnesses.find(item => item.info.id === record.harness);
+    const nativeRef = record.native_ref_json ? JSON.parse(record.native_ref_json) as unknown : null;
+    return (harness?.historyWatermark?.(nativeRef) ?? null) !== null;
+  }
   readEvents(sessionId: string, after: number) {
-    const events = this.events.get(sessionId) ?? [];
-    return { epoch: this.eventEpoch, events: events.filter(event => event.id > after),
-      truncated: (this.droppedThrough.get(sessionId) ?? 0) > after };
+    const record = this.store.sessionById(sessionId);
+    const timeline = this.timelines.get(sessionId);
+    const entries = timeline?.entries ?? [];
+    return {
+      epoch: this.eventEpoch,
+      events: entries.filter(event => event.id > after),
+      truncated: (timeline?.droppedThrough ?? 0) > after,
+      has_history: record ? this.hasHistoryFor(record, timeline ?? this.timelineFor(sessionId)) : false,
+    };
+  }
+  readHistory(sessionId: string, before?: string, limit = 40): HistoryPage {
+    const record = this.require(sessionId);
+    const harness = this.harnesses.find(item => item.info.id === record.harness);
+    if (!harness?.readHistory) return { entries: [], next_before: null, has_more: false };
+    const nativeRef = record.native_ref_json ? JSON.parse(record.native_ref_json) as unknown : null;
+    if (before !== undefined) {
+      return harness.readHistory(nativeRef, { before, limit });
+    }
+    const timeline = this.timelines.get(sessionId);
+    if (!timeline || timeline.entries.length === 0) {
+      return harness.readHistory(nativeRef, { limit });
+    }
+    if (!timeline.droppedLive) {
+      if (!timeline.historyWatermark) return { entries: [], next_before: null, has_more: false };
+      return harness.readHistory(nativeRef, { before: timeline.historyWatermark, limit });
+    }
+    const oldestLiveAt = timeline.entries[0].at;
+    const excludeCallIds = new Set<string>();
+    for (const item of timeline.entries) {
+      if (item.callId) excludeCallIds.add(item.callId);
+    }
+    return harness.readHistory(nativeRef, { limit, beforeAt: oldestLiveAt, excludeCallIds });
+  }
+  private appendChunk(current: string, delta: string): { value: string; truncated: boolean } {
+    if (current.length >= MAX_DETAIL_CHARS) return { value: current, truncated: true };
+    const remaining = MAX_DETAIL_CHARS - current.length;
+    if (delta.length <= remaining) return { value: current + delta, truncated: false };
+    return { value: current + delta.slice(0, remaining), truncated: true };
+  }
+  private pushLiveEntry(timeline: SessionTimeline, entry: DisplayEvent) {
+    timeline.entries.push(entry);
+    if (timeline.entries.length > MAX_LIVE_EVENTS) {
+      const removed = timeline.entries.splice(0, timeline.entries.length - MAX_LIVE_EVENTS);
+      timeline.droppedLive = true;
+      for (const item of removed) {
+        if (item.id > timeline.droppedThrough) timeline.droppedThrough = item.id;
+        for (const [blockKey, active] of timeline.activeBlocks.entries()) {
+          if (active === item) timeline.activeBlocks.delete(blockKey);
+        }
+      }
+    }
+  }
+  private settleActiveBlocks(timeline: SessionTimeline) {
+    if (timeline.activeBlocks.size === 0) return;
+    for (const active of timeline.activeBlocks.values()) {
+      if (active.status === 'streaming') {
+        active.status = 'done';
+        active.id = ++this.sequence;
+      }
+    }
+    timeline.activeBlocks.clear();
   }
   private recordEvent(record: SessionRecord, event: SessionEvent) {
-    const events = this.events.get(record.session_id) ?? [];
-    events.push({ ...event, id: ++this.sequence, at: Date.now() });
-    if (events.length > 300) {
-      const removed = events.splice(0, events.length - 300);
-      this.droppedThrough.set(record.session_id, removed.at(-1)!.id);
+    const timeline = this.timelineFor(record.session_id);
+    if ((event.type === 'thinking' || event.type === 'text') && (event.phase === 'start' || event.phase === 'delta' || event.phase === 'end')) {
+      const blockKey = `${event.type}:${event.blockId ?? 'default'}`;
+      const isText = event.type === 'text';
+      const payload = isText ? event.text : event.detail;
+
+      if (event.phase === 'start') {
+        // Defer creating a row until non-empty content arrives so empty tool-call text blocks never clutter the timeline.
+        if (!payload) return;
+      }
+
+      const existing = timeline.activeBlocks.get(blockKey);
+      if (event.phase === 'start' || event.phase === 'delta') {
+        if (!payload) return;
+        if (existing) {
+          const prev = (isText ? existing.text : existing.detail) ?? '';
+          const appended = this.appendChunk(prev, payload);
+          if (isText) existing.text = appended.value;
+          else existing.detail = appended.value;
+          if (appended.truncated || event.detailTruncated) existing.detailTruncated = true;
+          existing.id = ++this.sequence;
+        } else {
+          const appended = this.appendChunk('', payload);
+          const created: DisplayEvent = {
+            key: `live:${++timeline.keySequence}`,
+            id: ++this.sequence,
+            at: Date.now(),
+            type: event.type,
+            status: 'streaming',
+            ...(isText ? { text: appended.value } : { detail: appended.value }),
+            ...(appended.truncated || event.detailTruncated ? { detailTruncated: true } : {}),
+            source: 'live',
+          };
+          timeline.activeBlocks.set(blockKey, created);
+          this.pushLiveEntry(timeline, created);
+        }
+        return;
+      }
+
+      // phase === 'end'
+      if (existing) {
+        if (payload !== undefined && payload.length > 0) {
+          const trimmed = payload.length > MAX_DETAIL_CHARS ? payload.slice(0, MAX_DETAIL_CHARS) : payload;
+          if (isText) existing.text = trimmed;
+          else existing.detail = trimmed;
+          if (payload.length > MAX_DETAIL_CHARS || event.detailTruncated) existing.detailTruncated = true;
+        }
+        existing.status = 'done';
+        existing.id = ++this.sequence;
+        timeline.activeBlocks.delete(blockKey);
+      } else if (payload !== undefined && payload.trim().length > 0) {
+        const trimmed = payload.length > MAX_DETAIL_CHARS ? payload.slice(0, MAX_DETAIL_CHARS) : payload;
+        this.pushLiveEntry(timeline, {
+          key: `live:${++timeline.keySequence}`,
+          id: ++this.sequence,
+          at: Date.now(),
+          type: event.type,
+          status: 'done',
+          ...(isText ? { text: trimmed } : { detail: trimmed }),
+          ...(payload.length > MAX_DETAIL_CHARS || event.detailTruncated ? { detailTruncated: true } : {}),
+          source: 'live',
+        });
+      }
+      return;
     }
-    this.events.set(record.session_id, events);
+
+    if ((event.type === 'activity' && event.phase === 'turn_end') || event.type === 'error') {
+      this.settleActiveBlocks(timeline);
+    }
+
+    const { blockId: _ignoredBlockId, ...rest } = event;
+    this.pushLiveEntry(timeline, {
+      ...rest,
+      key: `live:${++timeline.keySequence}`,
+      id: ++this.sequence,
+      at: Date.now(),
+      status: event.isError || event.type === 'error' ? 'error' : 'done',
+      source: 'live',
+    });
   }
   private async recover(runtime: Runtime, reason: string) {
     if (!runtime.session) return;
@@ -266,6 +436,12 @@ export class Sessions {
           record.native_ref_json = JSON.stringify(ref);
         };
         saveReference(session.nativeRef);
+        const timeline = this.timelineFor(record.session_id);
+        // Entries recorded before the first successful open are adaptor-side errors that never reach the history file.
+        if (!timeline.watermarkInitialized) {
+          timeline.historyWatermark = harness.historyWatermark?.(session.nativeRef) ?? null;
+          timeline.watermarkInitialized = true;
+        }
         session.onEvent(event => {
           if (this.closed || this.runtimes.get(agentId) !== runtime || ['stopping', 'disabled', 'error'].includes(runtime.status)) return;
           if (event.type === 'state' && event.state) {

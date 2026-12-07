@@ -7,7 +7,7 @@ import { PiSession } from './session/session.ts';
 import { readBuiltinProviders } from './config/models.ts';
 import { piDirectories, piSessionDir, piSettings, readRuntimeConfig, runtimeSettings, saveRuntimeConfig } from './config/runtime.ts';
 import { readModelSelection } from './config/selection.ts';
-import { parseNativeRef } from './session/history.ts';
+import { parseNativeRef, readHistoryPage, readHistoryWatermark } from './session/history.ts';
 
 export const defaultPiCliPath = fileURLToPath(new URL('../dist/session/rpc-entry.js', import.meta.url));
 
@@ -60,6 +60,12 @@ export function createPiHarness(options?: unknown, relativeTo = process.cwd()): 
     describeSession(nativeRef) {
       try { return { history: parseNativeRef(nativeRef)?.session_file ?? null }; }
       catch { return { history: null }; }
+    },
+    historyWatermark(nativeRef) {
+      return readHistoryWatermark(nativeRef);
+    },
+    readHistory(nativeRef, readOptions) {
+      return readHistoryPage(nativeRef, readOptions);
     },
     selectedProvider(settings) {
       try {

@@ -139,15 +139,72 @@
   scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
 }
 
+.history-loader {
+  display: flex;
+  justify-content: center;
+  padding: 6px 16px 8px;
+  border-bottom: 1px solid var(--line-subtle);
+  margin-bottom: 4px;
+}
+
+.history-loader-button {
+  background: transparent;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-sm, 6px);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  padding: 3px 12px;
+  cursor: pointer;
+}
+
+.history-loader-button:hover {
+  color: var(--text-primary);
+  border-color: var(--border);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.history-loader-note {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.execution-item {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.03);
+}
+
+.execution-item:last-child {
+  border-bottom: 0;
+}
+
 .execution-event {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 10px;
+  width: 100%;
   font-size: var(--text-sm);
   line-height: 1.65;
-  padding: 5px 16px;
+  padding: 6px 16px;
   color: var(--text-secondary);
+  text-align: left;
   overflow-wrap: anywhere;
+}
+
+.execution-row-toggle {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  font: inherit;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.execution-row-toggle:hover {
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.execution-row-toggle:focus-visible {
+  outline: 1px solid var(--border);
+  outline-offset: -1px;
 }
 
 .execution-event time {
@@ -160,33 +217,104 @@
 
 .execution-event .event-label {
   font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.execution-item.tool .event-label {
   color: var(--warm-text);
+}
+
+.execution-item.reply .event-label,
+.execution-item.user .event-label {
+  color: var(--text-primary);
+}
+
+.execution-item.thinking .event-label {
+  color: #a5b4fc;
+}
+
+.execution-item.error .event-label,
+.execution-item.error .event-detail {
+  color: var(--danger-text);
+}
+
+.event-badge {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  padding: 1px 6px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.event-badge.muted {
+  color: var(--text-muted);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.event-badge.live {
+  color: #a5b4fc;
+  background: rgba(165, 180, 252, 0.12);
+}
+
+.event-badge.error {
+  color: var(--danger-text);
+  background: rgba(239, 68, 68, 0.14);
 }
 
 .execution-event .event-detail {
   color: var(--text-secondary);
+  min-width: 0;
 }
 
-.execution-event.text {
-  display: block;
-  padding: 10px 16px;
-  background: rgba(255, 255, 255, 0.025);
-  border-top: 1px solid var(--line-subtle);
-  border-bottom: 1px solid var(--line-subtle);
-  margin: 4px 0;
+.event-chevron {
+  margin-left: auto;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1;
+  flex-shrink: 0;
+  transition:
+    transform 140ms ease,
+    color 120ms ease;
 }
 
-.execution-event.text pre {
-  font: inherit;
-  font-size: var(--text-body);
+.execution-row-toggle:hover .event-chevron {
+  color: var(--text-primary);
+}
+
+.event-chevron.expanded {
+  transform: rotate(90deg);
+  color: var(--text-primary);
+}
+
+.execution-detail-panel {
+  margin: 0 16px 8px 86px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm, 6px);
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--line-subtle);
+  max-height: 360px;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+}
+
+.execution-detail-panel pre {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  line-height: 1.6;
   color: var(--text-primary);
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
   margin: 0;
 }
 
-.execution-event.error .event-label,
-.execution-event.error .event-detail {
-  color: var(--danger-text);
+.execution-detail-truncated {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line-subtle);
+  font-size: 12px;
+  color: var(--text-muted);
 }
 
 .dialog.runtime-dialog {

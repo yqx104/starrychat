@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { PiRpc, RpcCommandError, RpcProcessError } from './rpc.ts';
-import { displayEvent } from './events.ts';
+import { createDisplayEventMapper } from './events.ts';
 import { CredentialServer } from './credential-server.ts';
 import { ConfigurationError, InputError, RestartRequiredError, errorMessage } from '../model/errors.ts';
 import type { Input, LiveConfig, LiveConfigUpdate, Receipt, Session, SessionEvent } from '@starrychat/adaptor-contracts';
@@ -73,11 +73,12 @@ export class PiSession implements Session {
       this.rpc = new PiRpc({ cliPath: this.config.cliPath, cwd: this.config.cwd,
         env: isolatedEnvironment(this.config.agentDir), args,
         bootstrap: { config: bootstrapConfig, systemPrompt, credentials, runtimeDir: this.runtimeDir } });
+      const mapDisplayEvent = createDisplayEventMapper();
       this.rpc.onEvent(event => {
         if (this.closed) return;
         if (event.type === 'agent_start') this.unsettled = true;
         if (event.type === 'agent_settled') this.unsettled = false;
-        const mapped = displayEvent(event);
+        const mapped = mapDisplayEvent(event);
         if (mapped) this.emit(mapped);
         if (['agent_start', 'agent_settled', 'compaction_end', 'queue_update', 'entry_appended'].includes(event.type)) {
           void this.getState().catch(error => this.emit({ type: 'error', fatal: true, text: errorMessage(error) }));

@@ -6,7 +6,7 @@ import { body, json } from './json.ts';
 export async function handleSessions(request: IncomingMessage, response: ServerResponse, url: URL, sessions: Sessions) {
   const method = request.method;
   if (method === 'GET' && url.pathname === '/harnesses') return json(response, 200, { harnesses: sessions.harnessList() });
-  const match = /^\/sessions\/([^/]+)\/(abort|events|inputs\/([0-9]+)\/resolve)$/.exec(url.pathname);
+  const match = /^\/sessions\/([^/]+)\/(abort|events|history|inputs\/([0-9]+)\/resolve)$/.exec(url.pathname);
   if (match) {
     const record = sessions.require(match[1]);
     if (match[2] === 'events' && method === 'GET') {
@@ -14,6 +14,19 @@ export async function handleSessions(request: IncomingMessage, response: ServerR
       if (!Number.isSafeInteger(after) || after < 0) throw new APIError(400, 'INVALID_REQUEST', '事件游标无效');
       const cursor = url.searchParams.get('epoch') === sessions.eventEpoch ? after : 0;
       return json(response, 200, sessions.readEvents(record.session_id, cursor));
+    }
+    if (match[2] === 'history' && method === 'GET') {
+      const rawBefore = url.searchParams.get('before');
+      const before = rawBefore !== null && rawBefore !== '' ? rawBefore : undefined;
+      if (before !== undefined && !/^\d+$/.test(before)) {
+        throw new APIError(400, 'INVALID_REQUEST', '历史游标无效');
+      }
+      const rawLimit = url.searchParams.get('limit');
+      const limit = rawLimit !== null && rawLimit !== '' ? Number(rawLimit) : 40;
+      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
+        throw new APIError(400, 'INVALID_REQUEST', '历史分页数量无效');
+      }
+      return json(response, 200, sessions.readHistory(record.session_id, before, limit));
     }
     if (match[2] === 'abort' && method === 'POST') {
       await body(request);

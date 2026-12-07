@@ -1,6 +1,7 @@
 import { api } from './client';
 import type {
   EventPage,
+  HistoryPage,
   MainSession,
   RecoveryAction,
   RuntimeDetails,
@@ -17,6 +18,16 @@ export function getSessionEvents(
   signal?: AbortSignal,
 ) {
   return api<EventPage>(`/sessions/${sessionId}/events?after=${cursor}&epoch=${epoch}`, { signal });
+}
+export function getSessionHistory(
+  sessionId: string,
+  before?: string,
+  limit = 40,
+  signal?: AbortSignal,
+) {
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (before) params.set('before', before);
+  return api<HistoryPage>(`/sessions/${sessionId}/history?${params.toString()}`, { signal });
 }
 export function abortSession(sessionId: string) {
   return api<MainSession>(`/sessions/${sessionId}/abort`, { method: 'POST', body: '{}' });

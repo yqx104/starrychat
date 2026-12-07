@@ -14,10 +14,47 @@ export interface SessionState {
 // Harness-neutral activity phases; each harness maps its native event names onto them.
 export type ActivityPhase = 'turn_start' | 'turn_end' | 'compaction_start' | 'compaction_end' | 'retry_start' | 'retry_end';
 export type ToolPhase = 'start' | 'update' | 'end';
+export type StreamPhase = 'start' | 'delta' | 'end';
 export interface SessionEvent {
-  type: 'text' | 'tool' | 'queue' | 'activity' | 'error' | 'state';
-  text?: string; tool?: string; phase?: ActivityPhase | ToolPhase; pending?: number; state?: SessionState;
+  type: 'user' | 'thinking' | 'text' | 'tool' | 'queue' | 'activity' | 'error' | 'state';
+  blockId?: string;
+  callId?: string;
+  text?: string;
+  detail?: string;
+  detailTruncated?: boolean;
+  tool?: string;
+  phase?: ActivityPhase | ToolPhase | StreamPhase;
+  isError?: boolean;
+  durationMs?: number;
+  pending?: number;
+  state?: SessionState;
   fatal?: boolean;
+}
+export interface HistoryEntry {
+  key: string;
+  at: number;
+  type: 'user' | 'thinking' | 'text' | 'tool' | 'activity' | 'error';
+  phase?: ActivityPhase | ToolPhase;
+  tool?: string;
+  callId?: string;
+  status?: 'done' | 'error';
+  isError?: boolean;
+  durationMs?: number;
+  text?: string;
+  detail?: string;
+  detailTruncated?: boolean;
+  source: 'history';
+}
+export interface HistoryPage {
+  entries: HistoryEntry[];
+  next_before: string | null;
+  has_more: boolean;
+}
+export interface HistoryReadOptions {
+  before?: string;
+  limit?: number;
+  beforeAt?: number;
+  excludeCallIds?: ReadonlySet<string>;
 }
 export interface ProviderModelDefinition {
   id: string;
@@ -118,6 +155,10 @@ export interface Harness {
   createSession(config: OpenConfig): Session;
   // Display-only summary of a native reference. Must not throw.
   describeSession(nativeRef: unknown): SessionDisplay;
+  // Return an opaque cursor representing persisted history already on disk before new live events arrive.
+  historyWatermark?(nativeRef: unknown): string | null;
+  // Read persisted history entries in reverse chronological pages (returned in chronological order).
+  readHistory?(nativeRef: unknown, options?: HistoryReadOptions): HistoryPage;
   // Return the registered provider ID referenced by this session's stored settings, if any.
   selectedProvider?(settings: unknown): string | null;
   // Optional catalog of built-in providers known to this harness.

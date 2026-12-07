@@ -5,7 +5,7 @@ import { RuntimePanel } from '../src/features/runtime/RuntimePanel';
 import { message, mia, mockApi, session } from './fixtures';
 
 describe('runtime session', () => {
-  it('advances event cursors, resets on a new epoch and stops polling on unmount', async () => {
+  it('upserts aggregated events in place, resets on a new epoch and stops polling on unmount', async () => {
     vi.useFakeTimers();
     const paths: string[] = [];
     let reads = 0;
@@ -16,12 +16,16 @@ describe('runtime session', () => {
         return {
           epoch: reads < 3 ? 'first' : 'second',
           truncated: reads === 1,
+          has_history: false,
           events: [
             {
+              key: reads < 3 ? 'live:1' : 'live:1',
               id: reads < 3 ? reads : 1,
               at: 1,
               type: 'text',
-              text: reads === 1 ? '第一段' : reads === 2 ? '第二段' : '重启后的事件',
+              status: reads === 1 ? 'streaming' : 'done',
+              text: reads === 1 ? '第一段' : reads === 2 ? '第一段第二段' : '重启后的事件',
+              source: 'live',
             },
           ],
         };
@@ -29,26 +33,134 @@ describe('runtime session', () => {
     });
     const view = render(<RuntimePanel agent={mia} messages={[]} />);
     await act(async () => {});
+    // Replies start collapsed by default; expand to inspect live updates.
+    const row = screen.getByRole('button', { name: /回复正文/ });
+    expect(row.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByText('第一段')).toBeNull();
+    expect(screen.getByText('部分较早实时事件已超出内存缓存范围。')).toBeTruthy();
+
+    await act(async () => {
+      row.click();
+    });
     expect(screen.getByText('第一段')).toBeTruthy();
-    expect(screen.getByText('部分较早事件已超出缓存范围。')).toBeTruthy();
+
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2000);
     });
     expect(screen.getByText('第一段第二段')).toBeTruthy();
     expect(paths).toContain('/sessions/session-id/events?after=1&epoch=first');
+
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2000);
     });
     expect(paths).toContain('/sessions/session-id/events?after=2&epoch=first');
     expect(screen.getByText('重启后的事件')).toBeTruthy();
     expect(screen.queryByText('第一段第二段')).toBeNull();
-    expect(screen.queryByText('部分较早事件已超出缓存范围。')).toBeNull();
+    expect(screen.queryByText('部分较早实时事件已超出内存缓存范围。')).toBeNull();
+
     view.unmount();
     const requests = fetch.mock.calls.length;
     await act(async () => {
       await vi.advanceTimersByTimeAsync(4000);
     });
     expect(fetch).toHaveBeenCalledTimes(requests);
+    vi.useRealTimers();
+  });
+
+  it('auto-loads recent history when live memory is empty, supports loading older pages, and toggles details', async () => {
+    const historyCalls: string[] = [];
+    mockApi((path) => {
+      if (path.includes('/events?')) {
+        return { epoch: 'boot-1', truncated: false, has_history: true, events: [] };
+      }
+      if (path.includes('/history?')) {
+        historyCalls.push(path);
+        if (path.includes('before=120')) {
+          return {
+            entries: [
+              {
+                key: 'hist:u0:0',
+                at: 1796549000000,
+                type: 'user',
+                status: 'done',
+                detail: '更早的问题',
+                source: 'history',
+              },
+            ],
+            next_before: null,
+            has_more: false,
+          };
+        }
+        return {
+          entries: [
+            {
+              key: 'hist:a1:0',
+              at: 1796549490000,
+              type: 'thinking',
+              status: 'done',
+              detail: '先查搜索再决定是否抓取',
+              source: 'history',
+            },
+            {
+              key: 'hist:a1:1',
+              at: 1796549490000,
+              type: 'tool',
+              phase: 'start',
+              tool: 'web_search',
+              callId: 'c1',
+              status: 'done',
+              detail: '{"query":"杭州天气"}',
+              source: 'history',
+            },
+            {
+              key: 'hist:r1:0',
+              at: 1796549505000,
+              type: 'tool',
+              phase: 'end',
+              tool: 'web_search',
+              callId: 'c1',
+              status: 'done',
+              isError: false,
+              durationMs: 14500,
+              detail: '杭州今日多云 27℃',
+              source: 'history',
+            },
+          ],
+          next_before: '120',
+          has_more: true,
+        };
+      }
+    });
+
+    const user = userEvent.setup();
+    render(<RuntimePanel agent={mia} messages={[]} />);
+
+    // Auto-loaded the latest history page when live memory was empty.
+    const thinkingBtn = await screen.findByRole('button', { name: /思考/ });
+    const toolCallBtn = screen.getByRole('button', { name: /工具调用 · web_search/ });
+    const toolResultBtn = screen.getByRole('button', { name: /工具结果 · web_search/ });
+    expect(screen.getByText('成功 14.5s')).toBeTruthy();
+    expect(screen.queryByText('先查搜索再决定是否抓取')).toBeNull();
+    expect(screen.queryByText('{"query":"杭州天气"}')).toBeNull();
+
+    // Clicking expands detail panels.
+    await user.click(thinkingBtn);
+    expect(screen.getByText('先查搜索再决定是否抓取')).toBeTruthy();
+    await user.click(toolCallBtn);
+    expect(screen.getByText('{"query":"杭州天气"}')).toBeTruthy();
+    await user.click(toolResultBtn);
+    expect(screen.getByText('杭州今日多云 27℃')).toBeTruthy();
+
+    // Load older history page.
+    await user.click(screen.getByRole('button', { name: '加载更早历史' }));
+    const olderUserBtn = await screen.findByRole('button', { name: /用户输入/ });
+    await user.click(olderUserBtn);
+    expect(screen.getByText('更早的问题')).toBeTruthy();
+    expect(screen.getByText('已显示全部历史')).toBeTruthy();
+    expect(historyCalls).toEqual([
+      '/sessions/session-id/history?limit=40',
+      '/sessions/session-id/history?limit=40&before=120',
+    ]);
   });
 
   it('requires confirmation before resolving an input and sends the selected action', async () => {
