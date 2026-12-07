@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ProviderCredentialRecord } from '@starrychat/adaptor-contracts';
-import { maxSystemPromptBytes, validateSystemPrompt } from '../../src/config/prompt.ts';
+import { maxSystemPromptBytes, validateRuntimeSystemPrompt, validateSystemPrompt } from '../../src/config/prompt.ts';
 import { saveRuntimeConfig } from '../../src/config/runtime.ts';
 
 const registeredProvider: ProviderCredentialRecord = {
@@ -21,8 +21,11 @@ test('required prompt preserves Markdown and enforces exactly 1 MiB of UTF-8', (
   assert.equal(Buffer.byteLength(boundary), maxSystemPromptBytes);
   assert.equal(validateSystemPrompt(boundary), boundary);
   assert.throws(() => validateSystemPrompt(boundary + 'x'), /1 MiB/);
+  const prefixedBoundary = `[当前身份]\nagent_id: a\nname: 小助手\n---\n\n${boundary}`;
+  assert.equal(validateRuntimeSystemPrompt(prefixedBoundary), prefixedBoundary);
   for (const invalid of [undefined, null, '', ' \n\t', '\u3000', 'bad\0text', '\ud800', { mode: 'default', text: '' }]) {
     assert.throws(() => validateSystemPrompt(invalid));
+    assert.throws(() => validateRuntimeSystemPrompt(invalid));
   }
 });
 

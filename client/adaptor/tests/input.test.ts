@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { formatInput } from '../src/service/input.ts';
+import { formatInput, formatSystemPrompt } from '../src/service/input.ts';
 import type { InboxRow, Message } from '../src/model/types.ts';
 
 function rowFor(message: Message): InboxRow {
@@ -81,4 +81,14 @@ test('formatInput omits empty quote and mentions in direct chat and renders agen
   assert.equal(lines[5], '---');
   assert.equal(lines.slice(6).join('\n'), '第一行\n第二行');
   assert.doesNotMatch(prompt, /quoted_message_id|mentioned_agent_ids/);
+});
+
+test('formatSystemPrompt prepends agent identity block and leaves empty prompts untouched', () => {
+  const agent = { agent_id: '019c1111-1111-7111-8111-111111111111', name: '小助手' };
+  assert.equal(
+    formatSystemPrompt(agent, '你是一个严谨的助手。'),
+    '[当前身份]\nagent_id: 019c1111-1111-7111-8111-111111111111\nname: 小助手\n---\n\n你是一个严谨的助手。',
+  );
+  assert.equal(formatSystemPrompt(agent, null), null);
+  assert.equal(formatSystemPrompt(agent, '   '), '   ');
 });

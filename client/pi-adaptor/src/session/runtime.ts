@@ -4,7 +4,7 @@ import { createAgentSessionFromServices, createAgentSessionServices, ModelRuntim
   type CreateAgentSessionRuntimeFactory } from '@earendil-works/pi-coding-agent';
 import type { AuthContext, CredentialStore } from '@earendil-works/pi-ai';
 import { privateConfigValue, remoteCredentials, validateModelCredentials } from '../config/credentials.ts';
-import { validateSystemPrompt } from '../config/prompt.ts';
+import { validateRuntimeSystemPrompt } from '../config/prompt.ts';
 import { piSettings } from '../config/runtime.ts';
 import { createWebToolsExtension, GeminiGroundingSearchProvider, type SearchProvider } from '../extensions/web/index.ts';
 import type { RuntimeBootstrap } from '../model/types.ts';
@@ -58,7 +58,7 @@ export async function resolveGoogleSearchProviders(
 export function privateRuntimeFactory(bootstrap: RuntimeBootstrap): CreateAgentSessionRuntimeFactory {
   return async ({ cwd, agentDir, sessionManager, sessionStartEvent }) => {
     const config = piSettings(bootstrap.config);
-    const systemPrompt = validateSystemPrompt(bootstrap.systemPrompt);
+    const systemPrompt = validateRuntimeSystemPrompt(bootstrap.systemPrompt);
     const settingsManager = SettingsManager.inMemory(config.settings);
     const modelRuntime = await createPrivateModelRuntime(config.models, remoteCredentials(bootstrap.credentials), bootstrap.runtimeDir);
     const searchProviders = await resolveGoogleSearchProviders(modelRuntime, config.models);

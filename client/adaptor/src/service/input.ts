@@ -1,4 +1,9 @@
-import type { InboxRow, Message } from '../model/types.ts';
+import type { Agent, InboxRow, Message } from '../model/types.ts';
+
+export function formatSystemPrompt(agent: Pick<Agent, 'agent_id' | 'name'>, systemPrompt: string | null): string | null {
+  if (systemPrompt === null || !systemPrompt.trim()) return systemPrompt;
+  return `[当前身份]\nagent_id: ${agent.agent_id}\nname: ${agent.name}\n---\n\n${systemPrompt}`;
+}
 
 function formatParticipant(id: string, kind?: string, name?: string): string {
   const details = [kind, name].filter((value): value is string => !!value);

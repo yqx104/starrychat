@@ -5,7 +5,7 @@ import { ConfigurationError, RestartRequiredError, errorMessage, type Harness, t
 import type { Config } from '../config/config.ts';
 import { Store } from '../repository/store.ts';
 import type { SessionRecord } from '../model/types.ts';
-import { formatInput } from './input.ts';
+import { formatInput, formatSystemPrompt } from './input.ts';
 import { agentDirectories, prepareAgentDirectories } from './directories.ts';
 
 const MAX_LIVE_EVENTS = 300;
@@ -420,8 +420,9 @@ export class Sessions {
       const enabled = !this.closed && !!this.store.agent(agentId)?.enabled;
       if (existing?.ready && enabled) return;
       if (existing) { await this.stop(existing); this.runtimes.delete(agentId); }
+      const agent = this.store.agent(agentId);
       const record = this.store.session(agentId);
-      if (this.closed || !this.store.agent(agentId)?.enabled || !record) return;
+      if (this.closed || !agent?.enabled || !record) return;
       const runtime: Runtime = { session: null, record, ready: false, status: 'starting', error: null };
       this.runtimes.set(agentId, runtime);
       try {
@@ -430,6 +431,7 @@ export class Sessions {
         harness.validateSession(config);
         const session = harness.createSession({
           ...config,
+          systemPrompt: formatSystemPrompt(agent, config.systemPrompt),
           secrets: this.secrets(runtime),
           providers: this.store.providers(),
         });

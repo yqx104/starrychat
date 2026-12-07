@@ -9,7 +9,7 @@ import type { NativeRef, PiSessionOptions, PiSessionState, PiSettings } from '..
 import { readModelSelection, thinkingLevels, type ThinkingLevel } from '../config/selection.ts';
 import { buildPiModels } from '../config/models.ts';
 import { runtimeSettings } from '../config/runtime.ts';
-import { validateSystemPrompt } from '../config/prompt.ts';
+import { validateRuntimeSystemPrompt } from '../config/prompt.ts';
 import { isolatedEnvironment } from './environment.ts';
 import { locateSessionFile, validateSessionFile, readPersistedInputs } from './history.ts';
 
@@ -50,7 +50,7 @@ export class PiSession implements Session {
     if (this.config.providers && !this.config.providers.some(item => item.provider_id === selection.provider)) {
       throw new ConfigurationError('所选 Provider 未在凭据管理中注册，请先注册凭据或调整运行配置');
     }
-    const systemPrompt = validateSystemPrompt(this.config.systemPrompt);
+    const systemPrompt = validateRuntimeSystemPrompt(this.config.systemPrompt);
     if (!statSync(this.config.cliPath).isFile()) throw new Error('Pi RPC 入口不存在，请先构建 Pi');
     if (!statSync(this.config.cwd).isDirectory()) throw new Error('Pi 工作目录不存在');
     this.locate();
