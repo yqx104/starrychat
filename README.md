@@ -64,3 +64,14 @@ Pi 的来源、提交、许可证和构建要求见 [来源说明](agents/pi/REA
 在仓库根目录执行 `go build ./server/backend/im/...`、`go vet ./server/backend/im/...`、`go test -race ./server/backend/im/...` 验证 IM。MySQL 隔离验证入口见 [IM 说明](server/backend/im/README.md)。
 
 Trigger 已实现健康检查、Agent 注册、订阅管理和消息接收接口，支持 MySQL 持久化投递队列、WS 身份验证、ACK 和断线补发。`TRIGGER_TEST_MYSQL=1 go test -race ./server/backend/trigger/...` 使用隔离 MySQL 验证真实 IM → Trigger → adaptor → Pi 链路，模型端使用本地测试服务。接口契约见 [Trigger 说明](server/backend/trigger/README.md)。
+
+## 提交规范
+
+每次经用户授权执行 Git 提交时，必须在提交信息末尾注明实际使用的 Agent 和模型。名称按本次实际使用情况填写；无法确认模型时填写 `unknown`，不得猜测。示例：
+
+```text
+fix: 修复消息重复展示
+
+Agent: Codex
+Model: GPT-6
+```
