@@ -11,6 +11,7 @@
 }
 
 .chat-main {
+  position: relative;
   display: flex;
   flex: 1;
   min-width: 0;
@@ -29,7 +30,7 @@
   background: rgba(7, 7, 9, 0.86);
   backdrop-filter: blur(14px);
   border-bottom: 1px solid var(--line-subtle);
-  z-index: 4;
+  z-index: 8;
 }
 
 .chat-heading {
@@ -107,6 +108,8 @@
 
 /* In-chat Search Bar */
 .chat-search-bar {
+  position: relative;
+  z-index: 8;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -893,7 +896,7 @@
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   box-shadow: var(--highlight-top), var(--shadow-md);
-  z-index: 4;
+  z-index: 7;
   animation: fade-in var(--duration-fast) var(--ease);
 }
 
@@ -922,6 +925,12 @@
 .composer-wrap {
   padding: 8px 28px 22px;
   flex: none;
+}
+
+.composer-stage {
+  position: relative;
+  max-width: 784px;
+  margin: 0 auto;
 }
 
 .composer-wrap .notice--compact {
@@ -955,7 +964,98 @@
     0 16px 40px rgba(0, 0, 0, 0.58);
 }
 
+.composer--snow {
+  border-color: rgba(226, 238, 255, 0.15);
+}
+
+.composer--snow:focus-within {
+  border-color: rgba(232, 243, 255, 0.28);
+}
+
+.composer-frost {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 0;
+  background-repeat: repeat;
+  background-size: 240px 160px;
+  box-shadow:
+    inset 0 1px 10px rgba(225, 240, 255, 0.12),
+    inset 0 0 26px rgba(206, 230, 255, 0.08);
+  opacity: 0.92;
+  -webkit-mask-image: radial-gradient(
+    ellipse 76% 68% at 50% 48%,
+    transparent 52%,
+    rgba(0, 0, 0, 0.45) 75%,
+    #000 100%
+  );
+  mask-image: radial-gradient(
+    ellipse 76% 68% at 50% 48%,
+    transparent 52%,
+    rgba(0, 0, 0, 0.45) 75%,
+    #000 100%
+  );
+}
+
+/* Localized Snow Band Above Composer & Hide Pill */
+.chat-snow-canvas {
+  position: absolute;
+  left: -18px;
+  right: -18px;
+  bottom: 0;
+  width: calc(100% + 36px);
+  height: calc(100% + 124px);
+  pointer-events: none;
+  z-index: 5;
+}
+
+.snow-hide-pill {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 82px);
+  z-index: 6;
+  height: 28px;
+  padding: 0 10px 0 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: var(--radius-pill);
+  background: rgba(20, 20, 25, 0.78);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 4px 14px rgba(0, 0, 0, 0.4);
+  color: rgba(244, 244, 248, 0.86);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1;
+  transition:
+    background-color var(--duration-fast) var(--ease),
+    border-color var(--duration-fast) var(--ease),
+    color var(--duration-fast) var(--ease);
+}
+
+.snow-hide-pill:hover {
+  background: rgba(30, 30, 38, 0.92);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+.snow-hide-pill svg {
+  width: 12px;
+  height: 12px;
+  opacity: 0.72;
+}
+
+.snow-hide-pill:hover svg {
+  opacity: 1;
+}
+
 .quote-draft {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -996,6 +1096,7 @@
 
 .composer-editor {
   position: relative;
+  z-index: 1;
 }
 
 .composer textarea,
@@ -1060,6 +1161,8 @@
 }
 
 .composer-toolbar {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1686,6 +1789,12 @@
   .jump-to-latest {
     right: 14px;
     bottom: 12px;
+  }
+
+  .chat-snow-canvas {
+    left: -10px;
+    right: -10px;
+    width: calc(100% + 20px);
   }
 
   .composer-wrap {

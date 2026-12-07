@@ -34,7 +34,8 @@ export type IconName =
   | 'bot'
   | 'userPlus'
   | 'archive'
-  | 'alert';
+  | 'alert'
+  | 'snowflake';
 
 const paths: Record<IconName, React.ReactNode> = {
   copy: (
@@ -198,6 +199,14 @@ const paths: Record<IconName, React.ReactNode> = {
     <>
       <circle cx="12" cy="12" r="8.5" />
       <path d="M12 8v4.5M12 16h.01" />
+    </>
+  ),
+  snowflake: (
+    <>
+      <path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9" />
+      <path d="m9.5 4.8 2.5 2 2.5-2M9.5 19.2l2.5-2 2.5 2" />
+      <path d="m4.5 10.3 2.9-.5-.8-2.8M19.5 13.7l-2.9.5.8 2.8" />
+      <path d="m17.4 7 .8 2.8 2.9.5M6.6 17l-.8-2.8-2.9-.5" />
     </>
   ),
 };
