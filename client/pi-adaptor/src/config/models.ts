@@ -1,14 +1,15 @@
 import { getBuiltinModels, getBuiltinProviders, type BuiltinProvider } from '@earendil-works/pi-ai/providers/all';
+import { getSupportedThinkingLevels } from '@earendil-works/pi-ai/models';
 import type { BuiltinProviderSummary, ProviderCredentialRecord } from '@starrychat/adaptor-contracts';
 import type { PiSettings } from '../model/types.ts';
-import type { ModelSelection } from './selection.ts';
+import type { ModelSelection, ThinkingLevel } from './selection.ts';
 import { ConfigurationError } from '../model/errors.ts';
 
 type Json = Record<string, unknown>;
 export interface ModelConfiguration extends ModelSelection {
   system_prompt?: string;
 }
-export interface ModelOption { id: string; name: string; api: string; base_url: string; builtin: boolean }
+export interface ModelOption { id: string; name: string; api: string; base_url: string; builtin: boolean; thinking_levels: ThinkingLevel[] }
 export interface ProviderOption {
   id: string; builtin: boolean; base_url: string; api: string; has_api_key: boolean; has_oauth: boolean; models: ModelOption[];
 }
@@ -65,6 +66,7 @@ export function readModelOptions(providers: ProviderCredentialRecord[]): Provide
         isBuiltin
           ? getBuiltinModels(id as BuiltinProvider).map(model => [model.id, {
               id: model.id, name: model.name, api: model.api, base_url: url || model.baseUrl, builtin: true,
+              thinking_levels: getSupportedThinkingLevels(model),
             }])
           : [],
       );
@@ -76,6 +78,9 @@ export function readModelOptions(providers: ProviderCredentialRecord[]): Provide
           api: api || builtin?.api || '',
           base_url: url || builtin?.base_url || '',
           builtin: false,
+          // Registered custom definitions contain only id/name; Pi defaults reasoning to false,
+          // including when the definition replaces a built-in model with the same ID.
+          thinking_levels: ['off'],
         });
       }
       const auth = record.auth;

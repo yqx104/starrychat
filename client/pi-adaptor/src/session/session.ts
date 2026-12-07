@@ -1,5 +1,6 @@
 import { mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { getSupportedThinkingLevels } from '@earendil-works/pi-ai/models';
 import { PiRpc, RpcCommandError, RpcProcessError } from './rpc.ts';
 import { createDisplayEventMapper } from './events.ts';
 import { CredentialServer } from './credential-server.ts';
@@ -126,7 +127,10 @@ export class PiSession implements Session {
 
   async getAvailableModels() {
     if (this.closed || !this.rpc) throw new Error('Pi 会话未打开');
-    return (await this.rpc.getAvailableModels()).map(model => ({ provider: model.provider, id: model.id, name: model.name || model.id }));
+    return (await this.rpc.getAvailableModels()).map(model => ({
+      provider: model.provider, id: model.id, name: model.name || model.id,
+      thinking_levels: getSupportedThinkingLevels(model),
+    }));
   }
 
   async readLiveConfig(): Promise<LiveConfig> {

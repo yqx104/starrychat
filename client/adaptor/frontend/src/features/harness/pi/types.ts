@@ -1,4 +1,5 @@
-export type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+export const thinkingLevels = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
+export type ThinkingLevel = (typeof thinkingLevels)[number];
 export interface PiConfig {
   provider?: string;
   model?: string;
@@ -11,6 +12,7 @@ export interface ModelOption {
   api: string;
   base_url: string;
   builtin: boolean;
+  thinking_levels: ThinkingLevel[];
 }
 export interface ProviderOption {
   id: string;
@@ -24,7 +26,12 @@ export interface ProviderOption {
 export interface PiOptions {
   model_options: ProviderOption[];
   // Present only while the instance is running.
-  available_models?: { provider: string; id: string; name: string }[];
+  available_models?: {
+    provider: string;
+    id: string;
+    name: string;
+    thinking_levels: ThinkingLevel[];
+  }[];
 }
 export interface PiConfigInput {
   provider: string;

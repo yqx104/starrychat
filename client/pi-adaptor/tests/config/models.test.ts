@@ -87,6 +87,23 @@ test('saveModelConfiguration restricts selection to registered providers and bui
   });
 });
 
+test('model options expose Pi thinking capabilities for each provider/model, including custom replacements', () => {
+  const [deepseek] = readModelOptions([provider({ provider_id: 'deepseek' })]);
+  assert.deepEqual(deepseek.models.find(model => model.id === 'deepseek-flash')?.thinking_levels,
+    ['off', 'low', 'high', 'max']);
+  assert.deepEqual(deepseek.models.find(model => model.id === 'deepseek-v4-pro')?.thinking_levels,
+    ['off', 'high', 'max']);
+  const [openai] = readModelOptions([provider({ provider_id: 'openai' })]);
+  assert.deepEqual(openai.models.find(model => model.id === 'gpt-4o')?.thinking_levels, ['off']);
+
+  const [custom] = readModelOptions([provider({
+    provider_id: 'deepseek', models: [{ id: 'deepseek-flash', name: 'Custom Flash' }, { id: 'custom-model' }],
+  })]);
+  assert.deepEqual(custom.models.find(model => model.id === 'deepseek-flash')?.thinking_levels, ['off']);
+  assert.deepEqual(custom.models.find(model => model.id === 'custom-model')?.thinking_levels, ['off']);
+  assert.deepEqual(custom.models.find(model => model.id === 'deepseek-v4-pro')?.thinking_levels, ['off', 'high', 'max']);
+});
+
 test('invalid selections and unregistered providers are rejected without mutating existing settings', () => {
   const providers = [
     provider({

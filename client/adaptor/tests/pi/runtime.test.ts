@@ -276,7 +276,7 @@ test('runtime HTTP hot switches a busy session and persists effective state with
   const url = `http://127.0.0.1:${address.port}/agents/a/runtime`;
   const options = await (await fetch(url)).json() as any;
   assert.equal(options.live, true);
-  assert.deepEqual(options.options.available_models, hotModels.map(({ provider, id, name }) => ({ provider, id, name })));
+  assert.deepEqual(options.options.available_models, hotModels.map(({ provider, id, name }) => ({ provider, id, name, thinking_levels: ['off'] })));
   assert(!JSON.stringify(options).includes('must-not-be-exposed'));
   const update = fetch(url, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(hotSelection) });
   await until(() => f.commands('a').some(command => command.type === 'set_model'));

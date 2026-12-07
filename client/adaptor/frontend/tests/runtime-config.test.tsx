@@ -1,7 +1,8 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { PiConfigDialog } from '../src/features/harness/pi/PiConfigDialog';
+import type { PiOptions } from '../src/features/harness/pi/types';
 import { RuntimePanel } from '../src/features/runtime/RuntimePanel';
 import { mia, mockApi, runtime, session } from './fixtures';
 
@@ -91,6 +92,7 @@ describe('runtime configuration', () => {
     render(<PiConfigDialog agentId="mia-id" onSaved={onSaved} onClose={() => {}} />);
     await screen.findByText(/尚未注册任何 Provider 凭据/);
     expect(screen.getByLabelText('Model')).toHaveProperty('disabled', true);
+    expect(screen.getByLabelText('思考强度')).toHaveProperty('disabled', true);
     await user.click(screen.getByRole('button', { name: '保存并检查' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith(session));
     expect(saved).toEqual({
@@ -139,8 +141,18 @@ describe('runtime configuration', () => {
         options: {
           ...runtime.options,
           available_models: [
-            { provider: 'custom', id: 'model-a', name: 'A' },
-            { provider: 'other', id: 'model-b', name: 'B' },
+            {
+              provider: 'custom',
+              id: 'model-a',
+              name: 'A',
+              thinking_levels: ['off', 'medium', 'high'],
+            },
+            {
+              provider: 'other',
+              id: 'model-b',
+              name: 'B',
+              thinking_levels: ['off', 'low', 'high', 'max'],
+            },
           ],
         },
       };
@@ -178,8 +190,18 @@ describe('runtime configuration', () => {
         options: {
           ...runtime.options,
           available_models: [
-            { provider: 'custom', id: 'model-a', name: 'A' },
-            { provider: 'custom', id: 'model-b', name: 'B' },
+            {
+              provider: 'custom',
+              id: 'model-a',
+              name: 'A',
+              thinking_levels: ['off', 'medium', 'high'],
+            },
+            {
+              provider: 'custom',
+              id: 'model-b',
+              name: 'B',
+              thinking_levels: ['off', 'low', 'high'],
+            },
           ],
         },
         config: {
@@ -200,6 +222,149 @@ describe('runtime configuration', () => {
     expect(screen.getByLabelText('Model')).toHaveProperty('value', 'model-b');
     expect(screen.getByRole('alert').textContent).toContain('未全部应用');
     expect(onSaved).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])(
+    'filters thinking levels by provider/model and saves the displayed level (live=%s)',
+    async (live) => {
+      const models: NonNullable<PiOptions['available_models']> = [
+        {
+          provider: 'deepseek',
+          id: 'deepseek-flash',
+          name: 'Flash',
+          thinking_levels: ['off', 'low', 'high', 'max'],
+        },
+        {
+          provider: 'deepseek',
+          id: 'deepseek-v4-pro',
+          name: 'Pro',
+          thinking_levels: ['off', 'high', 'max'],
+        },
+        { provider: 'other', id: 'deepseek-flash', name: 'Other Flash', thinking_levels: ['off'] },
+      ];
+      let saved: unknown;
+      mockApi((path, options) => {
+        if (!path.endsWith('/runtime')) return;
+        if (options.method === 'PATCH') {
+          saved = JSON.parse(String(options.body));
+          return session;
+        }
+        return {
+          ...runtime,
+          live,
+          config: {
+            ...runtime.config,
+            provider: 'deepseek',
+            model: 'deepseek-flash',
+            thinking_level: 'xhigh',
+          },
+          options: {
+            available_models: live ? models : undefined,
+            model_options: ['deepseek', 'other'].map((id) => ({
+              ...runtime.options.model_options[0],
+              id,
+              models: models
+                .filter((model) => model.provider === id)
+                .map((model) => ({
+                  ...runtime.options.model_options[0].models[0],
+                  ...model,
+                })),
+            })),
+          },
+        };
+      });
+      const user = userEvent.setup();
+      render(<PiConfigDialog agentId="mia-id" onSaved={() => {}} onClose={() => {}} />);
+      const thinking = screen.getByLabelText('思考强度');
+      const optionValues = () =>
+        within(thinking)
+          .getAllByRole('option')
+          .map((option) => (option as HTMLOptionElement).value);
+      await waitFor(() => expect(thinking).toHaveProperty('value', 'max'));
+      expect(optionValues()).toEqual(['off', 'low', 'high', 'max']);
+      expect(screen.getByRole('status').textContent).toContain('xhigh，已调整为 max');
+
+      const changeModel = async (value: string) => {
+        if (live) await user.selectOptions(screen.getByLabelText('Model'), value);
+        else fireEvent.change(screen.getByLabelText('Model'), { target: { value } });
+      };
+      await user.selectOptions(thinking, 'low');
+      await changeModel('deepseek-v4-pro');
+      expect(optionValues()).toEqual(['off', 'high', 'max']);
+      expect(thinking).toHaveProperty('value', 'high');
+      expect(screen.getByRole('status').textContent).toContain('low，已调整为 high');
+      await user.click(screen.getByRole('button', { name: live ? '保存并应用' : '保存并检查' }));
+      await waitFor(() =>
+        expect(saved).toMatchObject({
+          config: { model: 'deepseek-v4-pro', thinking_level: 'high' },
+        }),
+      );
+
+      await user.selectOptions(thinking, 'max');
+      await changeModel('deepseek-flash');
+      expect(thinking).toHaveProperty('value', 'max');
+      expect(screen.queryByRole('status')).toBeNull();
+      await user.selectOptions(screen.getByLabelText('Provider'), 'other');
+      expect(thinking).toHaveProperty('disabled', true);
+      await changeModel('deepseek-flash');
+      expect(optionValues()).toEqual(['off']);
+      expect(thinking).toHaveProperty('value', 'off');
+      await user.click(screen.getByRole('button', { name: live ? '保存并应用' : '保存并检查' }));
+      await waitFor(() =>
+        expect(saved).toMatchObject({
+          config: { provider: 'other', model: 'deepseek-flash', thinking_level: 'off' },
+        }),
+      );
+    },
+  );
+
+  it('uses the running model capabilities instead of the registered catalog', async () => {
+    mockApi((path) =>
+      path.endsWith('/runtime')
+        ? {
+            ...runtime,
+            live: true,
+            options: {
+              ...runtime.options,
+              available_models: [
+                { provider: 'custom', id: 'model-a', name: 'A', thinking_levels: ['high', 'max'] },
+              ],
+            },
+          }
+        : undefined,
+    );
+    render(<PiConfigDialog agentId="mia-id" onSaved={() => {}} onClose={() => {}} />);
+    const thinking = screen.getByLabelText('思考强度');
+    await waitFor(() => expect(thinking).toHaveProperty('value', 'high'));
+    expect(
+      within(thinking)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['high', 'max']);
+  });
+
+  it('uses Pi non-reasoning defaults for an ad-hoc custom model', async () => {
+    let saved: unknown;
+    mockApi((_path, options) => {
+      if (options.method === 'PATCH') {
+        saved = JSON.parse(String(options.body));
+        return session;
+      }
+    });
+    const user = userEvent.setup();
+    render(<PiConfigDialog agentId="mia-id" onSaved={() => {}} onClose={() => {}} />);
+    await screen.findByDisplayValue('model-a');
+    fireEvent.change(screen.getByLabelText('Model'), { target: { value: 'ad-hoc-model' } });
+    const thinking = screen.getByLabelText('思考强度');
+    expect(
+      within(thinking)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['off']);
+    await user.click(screen.getByRole('button', { name: '保存并检查' }));
+    await waitFor(() =>
+      expect(saved).toMatchObject({ config: { model: 'ad-hoc-model', thinking_level: 'off' } }),
+    );
   });
 
   it('allows opening configuration for a busy agent and displays effective thinking level', async () => {

@@ -95,12 +95,14 @@ test('known preflight rejections differ from ambiguous process exits', async t =
 
 test('live configuration reads fresh state after an overlapping probe and exposes only safe model metadata', async t => {
   const config = fixture(t, { stateDelayMs: 80, modelDelayMs: 20, probeOnModel: true, thinkingClamp: 'low', models: [
-    { provider: 'fixture', id: 'fixture', name: 'First', headers: { authorization: 'must-not-be-exposed' } },
+    { provider: 'fixture', id: 'fixture', name: 'First', headers: { authorization: 'must-not-be-exposed' },
+      reasoning: true, thinkingLevelMap: { minimal: null, medium: null, max: 'max' } },
     { provider: 'other', id: 'second', name: 'Second' },
   ] });
   const session = create(config); await session.open();
   assert.deepEqual(await session.getAvailableModels(), [
-    { provider: 'fixture', id: 'fixture', name: 'First' }, { provider: 'other', id: 'second', name: 'Second' },
+    { provider: 'fixture', id: 'fixture', name: 'First', thinking_levels: ['off', 'low', 'high', 'max'] },
+    { provider: 'other', id: 'second', name: 'Second', thinking_levels: ['off'] },
   ]);
   assert.deepEqual(await session.readLiveConfig(), { config: { provider: 'fixture', model: 'fixture', thinking_level: 'medium' },
     options: { available_models: await session.getAvailableModels() } });

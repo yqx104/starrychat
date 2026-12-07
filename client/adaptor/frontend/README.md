@@ -14,6 +14,8 @@ npm run check --workspace=@starrychat/adaptor-web
 
 开发地址为 `http://127.0.0.1:5174`，端口被占用时直接失败。开发代理剥离 `/adaptor-api` 前缀并保留浏览器 Host；部署时需提供相同的同源反向代理。构建产物位于 `dist`。
 
+Pi 运行配置的思考档位随 Provider 和 Model 更新，只展示适配层返回的 `thinking_levels`；运行中以已加载模型为准。未选择模型时禁用档位选择，切换后原档位不可用时显示调整提示，保存值与页面显示一致。
+
 `tests` 使用 Vitest、Testing Library 和 fetch 替身，覆盖账号接入时的运行器选择及重新认证、启停、收件箱分页与取消请求、事件游标与 epoch 重置、执行中止、输入恢复确认、按运行器选择配置表单，以及 Pi 运行配置与凭据处理。
 
 ## 目录与工程约定

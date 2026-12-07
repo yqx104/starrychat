@@ -5,7 +5,13 @@ import { Combobox, type ComboboxOption } from '../../../components/Combobox';
 import { Modal } from '../../../components/Modal';
 import { SystemPromptField, systemPromptError } from '../SystemPromptField';
 import type { ConfigDialogProps } from '../types';
-import type { PiConfig, PiConfigInput, PiOptions, ThinkingLevel } from './types';
+import {
+  thinkingLevels,
+  type PiConfig,
+  type PiConfigInput,
+  type PiOptions,
+  type ThinkingLevel,
+} from './types';
 
 const protocolNames: Record<string, string> = {
   'openai-completions': 'OpenAI Chat Completions',
@@ -51,6 +57,20 @@ export function PiConfigDialog({
   const availableModels = data?.options.available_models ?? [];
   const liveProviders = [...new Set(availableModels.map((option) => option.provider))];
   const selectedProvider = registeredProviders.find((option) => option.id === provider.trim());
+  const selectedModel = hotUpdate
+    ? availableModels.find((option) => option.provider === provider && option.id === model)
+    : selectedProvider?.models.find((option) => option.id === model.trim());
+  const availableThinkingLevels: ThinkingLevel[] =
+    selectedModel?.thinking_levels ??
+    (!hotUpdate && selectedProvider && model.trim() ? ['off'] : []);
+  // Match Pi's clamping: prefer the next supported level, then the highest available one.
+  const effectiveThinkingLevel = availableThinkingLevels.includes(thinkingLevel)
+    ? thinkingLevel
+    : (availableThinkingLevels.find(
+        (level) => thinkingLevels.indexOf(level) > thinkingLevels.indexOf(thinkingLevel),
+      ) ??
+      availableThinkingLevels.at(-1) ??
+      thinkingLevel);
 
   const modelOptions = useMemo<ComboboxOption[]>(() => {
     if (!selectedProvider) return [];
@@ -73,7 +93,7 @@ export function PiConfigDialog({
     try {
       const promptError = hotUpdate ? null : systemPromptError(promptText);
       if (promptError) throw new Error(promptError);
-      const selection = { provider, model, thinking_level: thinkingLevel };
+      const selection = { provider, model, thinking_level: effectiveThinkingLevel };
       const config: PiConfigInput = hotUpdate
         ? selection
         : {
@@ -201,15 +221,22 @@ export function PiConfigDialog({
               <label htmlFor="runtime-thinking">思考强度</label>
               <select
                 id="runtime-thinking"
-                value={thinkingLevel}
+                value={availableThinkingLevels.length ? effectiveThinkingLevel : ''}
+                disabled={availableThinkingLevels.length === 0}
                 onChange={(event) => setThinkingLevel(event.target.value as ThinkingLevel)}
               >
-                {['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].map((level) => (
+                {availableThinkingLevels.length === 0 && <option value="">请先选择模型</option>}
+                {availableThinkingLevels.map((level) => (
                   <option key={level} value={level}>
                     {level}
                   </option>
                 ))}
               </select>
+              {availableThinkingLevels.length > 0 && effectiveThinkingLevel !== thinkingLevel && (
+                <small className="field-hint" role="status">
+                  当前模型不支持 {thinkingLevel}，已调整为 {effectiveThinkingLevel}。
+                </small>
+              )}
             </div>
           </div>
 

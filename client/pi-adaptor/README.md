@@ -52,11 +52,13 @@ adaptor 只管理 `<agent_root>/<agent_id>/` 和其中的 `workspace/`。`prepar
 - `sendInput()` 发送原生 `prompt` 命令并设置 `streamingBehavior: 'steer'`，返回输入 ID 和 `started`／`queued`／`handled` 回执。已知的压缩拒绝可以重试，缺少模型或认证的拒绝需修改配置，其他错误保守地按结果未知处理。
 - `onEvent()` 只发出可展示的文本、工具名称与阶段、队列数量、活动和错误，不暴露原始 response、模型 headers 或工具参数。`agent_start`／`agent_settled`／`compaction_*`／`auto_retry_*` 分别映射为公共阶段 `turn_start`／`turn_end`／`compaction_*`／`retry_*`。迟到的原生 response 不参与输入状态更新。
 - `getState()` 验证身份并返回精简状态；打开后每 10 秒自动检查一次，同一实例最多一个在途检查，关闭后不再发布结果。探活失败会转为公共的 `fatal` 错误事件，adaptor 无需理解 Pi 的阶段名称。
-- `readLiveConfig()` 通过原生 RPC 读取当前进程的实际模型、思考强度和可用模型（只含 Provider、ID 和名称）。`applyLiveConfig()` 只接受 `provider`、`model`、`thinking_level`，其他字段抛出 `RestartRequiredError`；依次发送 `set_model`、`set_thinking_level`，再重新 `get_state`，返回实际状态和用于重启的配置快照，不会重建进程、修改模型定义或认证。原生拒绝时同样回读实际状态并返回错误；传输失败或状态无法确认时抛错，由 adaptor 停止派发并关闭实例。
+- `readLiveConfig()` 通过原生 RPC 读取当前进程的实际模型、思考强度和可用模型（只含 Provider、ID、名称和 `thinking_levels`）。档位通过 Pi 的公开 `getSupportedThinkingLevels(model)` 从已加载模型读取。`applyLiveConfig()` 只接受 `provider`、`model`、`thinking_level`，其他字段抛出 `RestartRequiredError`；依次发送 `set_model`、`set_thinking_level`，再重新 `get_state`，返回实际状态和用于重启的配置快照，不会重建进程、修改模型定义或认证。原生拒绝时同样回读实际状态并返回错误；传输失败或状态无法确认时抛错，由 adaptor 停止派发并关闭实例。
 - `recoverInputs(inputs)` 用 Pi 原生历史解析器读取已写入文件的 user 文本，在 Pi 内部匹配完整输入，只向 adaptor 返回确切确认的输入 ID，可在关闭后调用。未找到或被扩展改写的输入不会被判定为未执行，而是保留为待恢复；不重建模型上下文。
 - `close()` 先等待进行中的凭据续期提交完成并撤销凭据服务，再给 abort 最多 3 秒，然后停止子进程（SIGTERM，约 1 秒后可 SIGKILL）。历史与绑定由 adaptor 保留。
 
 ## 配置
+
+模型候选通过 `thinking_levels` 提供各自支持的思考档位。停用时读取 Pi 内置模型定义；当前只含 ID／名称的自定义模型按 Pi 默认值关闭思考，覆盖同名内置模型时也如此。运行中以已加载模型的能力为准。前端按 Provider 和 Model 展示档位，原选择不可用时按 Pi 的顺序优先向上调整、否则取最高可用档位，显示调整提示并提交页面实际显示的值。
 
 `PiSettings` 包含 `settings`、`models`，保存在 adaptor `main_session.config_json`；各 Provider 的 API Key／OAuth 保存在 `auth_json`。表单可填写 Provider、Model、思考强度、接口地址（Base URL）、协议、API Key 和系统提示词；目录与扩展均由程序管理，不通过运行配置表单暴露。Provider 与 Model 必须同时填写；显式清空两项后回到待配置，认证保留。内置模型保留 Pi 的能力和兼容参数，已有自定义模型的其他参数也保留。Base URL 不能包含请求路径、查询参数或 URL 认证信息。思考强度保存到 `settings.defaultThinkingLevel`，启动时明确传给 SDK，覆盖历史中的旧选择；实际强度按模型支持范围处理。`readModelOptions()` 只返回可公开的候选和认证是否存在，作为 `options.model_options` 提供给前端。
 

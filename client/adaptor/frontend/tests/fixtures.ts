@@ -46,6 +46,7 @@ export const runtime: RuntimeDetails<PiConfig, PiOptions> = {
             api: 'openai-completions',
             base_url: 'https://example.test/v1',
             builtin: false,
+            thinking_levels: ['off', 'low', 'medium', 'high'],
           },
         ],
       },
