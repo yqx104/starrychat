@@ -53,7 +53,7 @@ func TestIMTriggerSyncEndToEnd(t *testing.T) {
 	im := httptest.NewUnstartedServer(nil)
 	sockets := connections.New(store, imclient.New("http://"+im.Listener.Addr().String()))
 	defer sockets.Close()
-	api := handler.New(service.New(store))
+	api := handler.New(service.New(store, sockets))
 	var unavailable, loseRegistrationResponse, loseMessageResponse atomic.Bool
 	mux := http.NewServeMux()
 	mux.Handle("GET /agent-connections", sockets)
@@ -220,5 +220,99 @@ func TestIMTriggerSyncEndToEnd(t *testing.T) {
 	// Existing queued messages remain available after unsubscribe/clear.
 	if _, err := store.NextDelivery(t.Context(), otherID, channelID); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestIMToTriggerWSLowLatency(t *testing.T) {
+	instance := startMySQL(t)
+	for name, path := range map[string]string{"latency_im": "../../im/sql/schema.sql", "latency_trigger": "../sql/schema.sql"} {
+		schema, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if output, err := instance.query("CREATE DATABASE "+name+"; USE "+name+"; "+string(schema), ""); err != nil {
+			t.Fatalf("schema: %v %s", err, output)
+		}
+	}
+	imStore, err := imRepository.Open(t.Context(), fmt.Sprintf("root@unix(%s)/latency_im?charset=utf8mb4", instance.socket))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer imStore.Close()
+	triggerStore, err := repository.Open(t.Context(), fmt.Sprintf("root@unix(%s)/latency_trigger?charset=utf8mb4", instance.socket))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer triggerStore.Close()
+
+	im := httptest.NewUnstartedServer(nil)
+	sockets := connections.New(triggerStore, imclient.New("http://"+im.Listener.Addr().String()))
+	defer sockets.Close()
+	mux := http.NewServeMux()
+	mux.Handle("GET /agent-connections", sockets)
+	mux.Handle("/", handler.New(service.New(triggerStore, sockets)))
+	trigger := httptest.NewServer(mux)
+	defer trigger.Close()
+
+	imSvc := imService.New(imStore, triggerclient.New(trigger.URL))
+	tokens, err := imAuth.NewTokens(make([]byte, 32), "latency-test", "latency-test", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	im.Config.Handler = imHandler.NewAPI(imSvc, imSvc, tokens, imHandler.APIOptions{})
+	im.Start()
+	defer im.Close()
+
+	syncCtx, stopSync := context.WithCancel(t.Context())
+	var workers sync.WaitGroup
+	for range 4 {
+		workers.Add(1)
+		go func() { defer workers.Done(); imSvc.RunTriggerSync(syncCtx) }()
+	}
+	defer func() { stopSync(); workers.Wait() }()
+
+	password := newID(t)
+	authJSON(t, im.URL, "POST", "/auth/register", "", map[string]any{"username": "owner", "password": password, "name": "Owner"}, 201)
+	humanToken := authJSON(t, im.URL, "POST", "/auth/login", "", map[string]any{"username": "owner", "password": password, "transport": "bearer"}, 200)["token"].(string)
+	created := authJSON(t, im.URL, "POST", "/agents", humanToken, map[string]any{"username": "fast-agent", "password": password, "name": "Fast Agent"}, 201)
+	agentID := created["agent"].(map[string]any)["participant_id"].(string)
+	directID := created["conversation"].(map[string]any)["conversation_id"].(string)
+	eventually(t, "direct channel subscribed", func() bool {
+		channels, err := triggerStore.ListChannels(t.Context(), model.Source{ChannelType: model.IMDirect, ConversationID: directID})
+		return err == nil && len(channels) == 1
+	})
+
+	agentToken := authJSON(t, im.URL, "POST", "/auth/login", "", map[string]any{"username": "fast-agent", "password": password, "transport": "bearer"}, 200)["token"].(string)
+	conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(trigger.URL, "http")+"/agent-connections", http.Header{"Authorization": []string{"Bearer " + agentToken}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	var ready map[string]any
+	if err := conn.ReadJSON(&ready); err != nil || ready["type"] != "ready" {
+		t.Fatalf("ready: %v %v", ready, err)
+	}
+
+	// Let both IM workers and Trigger WS loop settle into idle select states.
+	time.Sleep(150 * time.Millisecond)
+
+	for i := range 3 {
+		msgID := authJSON(t, im.URL, "POST", "/conversations/"+directID+"/messages", humanToken, map[string]any{"content": fmt.Sprintf("ping-%d", i)}, 201)["message"].(map[string]any)["message_id"].(string)
+		conn.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+		var frame struct {
+			Type string `json:"type"`
+			model.Delivery
+		}
+		if err := conn.ReadJSON(&frame); err != nil {
+			t.Fatalf("round %d did not deliver across IM->Trigger->WS within 300ms: %v", i, err)
+		}
+		if frame.Type != "delivery" || frame.AgentID != agentID || frame.Message.MessageID != msgID {
+			t.Fatalf("round %d unexpected delivery: %+v", i, frame)
+		}
+		if err := conn.WriteJSON(map[string]string{"type": "ack", "message_id": msgID}); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 }

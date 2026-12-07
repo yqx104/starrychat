@@ -176,7 +176,7 @@ func TestAdaptorEndToEnd(t *testing.T) {
 		sockets := connections.New(store, imclient.New(imURL))
 		mux := http.NewServeMux()
 		mux.Handle("GET /agent-connections", sockets)
-		mux.Handle("/", handler.New(service.New(store)))
+		mux.Handle("/", handler.New(service.New(store, sockets)))
 		server := httptest.NewUnstartedServer(mux)
 		server.Listener.Close()
 		if address == "" {

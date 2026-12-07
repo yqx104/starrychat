@@ -35,7 +35,7 @@ func TestIMRegistersAgentsWithTrigger(t *testing.T) {
 	}
 	t.Cleanup(func() { store.Close() })
 	var unavailable atomic.Bool
-	api := handler.New(service.New(store))
+	api := handler.New(service.New(store, nil))
 	trigger := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if unavailable.Load() {
 			http.Error(w, "unavailable", http.StatusServiceUnavailable)

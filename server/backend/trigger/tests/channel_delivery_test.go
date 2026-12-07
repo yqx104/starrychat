@@ -15,6 +15,7 @@ import (
 	"starrychat/backend/trigger/imclient"
 	"starrychat/backend/trigger/model"
 	"starrychat/backend/trigger/repository"
+	"starrychat/backend/trigger/service"
 )
 
 func TestChannelDeliveryOrderACKAndRecovery(t *testing.T) {
@@ -179,4 +180,108 @@ func TestChannelDeliveryOrderACKAndRecovery(t *testing.T) {
 	if err != nil || item.Message.MessageID != otherAgent.Message.MessageID {
 		t.Fatalf("another Agent's queue was affected: %v", err)
 	}
+}
+
+func TestImmediateDeliveryNotification(t *testing.T) {
+	instance := startMySQL(t)
+	schema, err := os.ReadFile("../sql/schema.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if output, err := instance.query("CREATE DATABASE immediate_delivery; USE immediate_delivery; "+string(schema), ""); err != nil {
+		t.Fatalf("schema: %v %s", err, output)
+	}
+	store, err := repository.Open(t.Context(), fmt.Sprintf("root@unix(%s)/immediate_delivery?charset=utf8mb4", instance.socket))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	alpha, beta, offline := newID(t), newID(t), newID(t)
+	im := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		agentID := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		w.Header().Set("X-IM-Token", agentID)
+		w.Header().Set("X-IM-Token-Expires-At", fmt.Sprint(time.Now().Add(time.Hour).UnixMilli()))
+		_ = json.NewEncoder(w).Encode(map[string]any{"participant": map[string]string{"participant_id": agentID, "kind": "agent"}})
+	}))
+	defer im.Close()
+	sockets := connections.New(store, imclient.New(im.URL))
+	defer sockets.Close()
+	svc := service.New(store, sockets)
+	for _, id := range []string{alpha, beta, offline} {
+		if _, err := svc.RegisterAgent(t.Context(), id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	group := model.Source{ChannelType: model.IMGroup, ConversationID: newID(t)}
+	sub, err := svc.Subscribe(t.Context(), model.SubscribeInput{Source: group, AgentIDs: []string{alpha, beta, offline}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wsServer := httptest.NewServer(sockets)
+	defer wsServer.Close()
+	connect := func(agentID string) *websocket.Conn {
+		t.Helper()
+		conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(wsServer.URL, "http"), http.Header{"Authorization": []string{"Bearer " + agentID}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { conn.Close() })
+		conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+		var ready struct {
+			Type    string `json:"type"`
+			AgentID string `json:"agent_id"`
+		}
+		if err := conn.ReadJSON(&ready); err != nil || ready.Type != "ready" || ready.AgentID != agentID {
+			t.Fatalf("ready for %s: %+v %v", agentID, ready, err)
+		}
+		return conn
+	}
+	alphaConn, betaConn := connect(alpha), connect(beta)
+	// Let both serve() loops finish their initial empty send() and park on select,
+	// leaving ~850ms before the 1s fallback ticker can fire.
+	time.Sleep(150 * time.Millisecond)
+
+	msgID := newID(t)
+	result, err := svc.ReceiveMessage(t.Context(), model.Message{
+		Source:            group,
+		MessageID:         msgID,
+		MessageSeq:        1,
+		SenderID:          newID(t),
+		SenderKind:        "human",
+		Content:           "@alpha @beta @offline",
+		MentionedAgentIDs: []string{alpha, beta, offline},
+		CreatedAt:         time.Now().UnixMilli(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.QueuedAgentIDs) != 3 {
+		t.Fatalf("queued_agent_ids = %v, want 3 agents", result.QueuedAgentIDs)
+	}
+	expectFast := func(conn *websocket.Conn, agentID string) {
+		t.Helper()
+		conn.SetReadDeadline(time.Now().Add(250 * time.Millisecond))
+		var frame struct {
+			Type string `json:"type"`
+			model.Delivery
+		}
+		if err := conn.ReadJSON(&frame); err != nil {
+			t.Fatalf("agent %s did not receive immediate delivery: %v", agentID, err)
+		}
+		if frame.Type != "delivery" || frame.AgentID != agentID || frame.Message.MessageID != msgID {
+			t.Fatalf("unexpected delivery for %s: %+v", agentID, frame)
+		}
+		if err := conn.WriteJSON(map[string]string{"type": "ack", "message_id": msgID}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	expectFast(alphaConn, alpha)
+	expectFast(betaConn, beta)
+
+	pending, err := store.NextDelivery(t.Context(), offline, sub.ChannelID)
+	if err != nil || pending.Message.MessageID != msgID {
+		t.Fatalf("offline agent delivery not retained: %+v %v", pending, err)
+	}
+	offlineConn := connect(offline)
+	expectFast(offlineConn, offline)
 }

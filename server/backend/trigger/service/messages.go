@@ -47,5 +47,8 @@ func (s *Service) ReceiveMessage(ctx context.Context, message model.Message) (mo
 	for _, target := range targets {
 		result.QueuedAgentIDs = append(result.QueuedAgentIDs, target.AgentID)
 	}
+	if s.notifier != nil {
+		s.notifier.Notify(result.QueuedAgentIDs...)
+	}
 	return result, nil
 }

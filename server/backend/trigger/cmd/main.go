@@ -57,9 +57,9 @@ func run(ctx context.Context, path string) error {
 	if err != nil {
 		return errors.New("HTTP 地址无法监听，请检查配置和端口占用。")
 	}
-	svc := service.New(store)
 	sockets := connections.New(store, imclient.New(c.IMBaseURL))
 	defer sockets.Close()
+	svc := service.New(store, sockets)
 	mux := http.NewServeMux()
 	mux.Handle("GET /agent-connections", sockets)
 	mux.Handle("/", handler.New(svc))

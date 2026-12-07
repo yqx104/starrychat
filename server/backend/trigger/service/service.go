@@ -9,15 +9,20 @@ import (
 	"starrychat/backend/trigger/repository"
 )
 
+type DeliveryNotifier interface {
+	Notify(agentIDs ...string)
+}
+
 type Service struct {
 	repository *repository.Repository
+	notifier   DeliveryNotifier
 	// The current deployment has one Trigger instance. Serialize subscription
 	// changes, including first subscription creation when no database row exists yet.
 	subscriptions sync.Mutex
 }
 
-func New(repository *repository.Repository) *Service {
-	return &Service{repository: repository}
+func New(repository *repository.Repository, notifier DeliveryNotifier) *Service {
+	return &Service{repository: repository, notifier: notifier}
 }
 
 func (s *Service) Health(ctx context.Context) error { return s.repository.Ping(ctx) }

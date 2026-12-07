@@ -60,7 +60,7 @@ Trigger 通过 WebSocket 向 adaptor 投递，消息先保存到 MySQL。配置�
 
 每个 Agent 连接用 map 保存各 channel 的在途消息和发送时间。每个 channel 从已入库的未确认消息中选择最小 `message_seq`，一次发送一条；收到当前消息的 ACK 并写入 `acked_at` 后，再取该 channel 的下一条。序号允许有缺口，不等待连续值。不同 channel 独立等待 ACK 和重试，共用该 Agent 的 WS；一个 channel 等待确认不会阻塞其他 channel。ACK 仍只带 `message_id`，非当前在途消息的 ACK 不推进队列。
 
-连接建立时从数据库发现未确认的 channel，并读取各自队首；连接期间每秒检查新消息。连接断开或 Trigger 重启不会删除未确认记录，重连后重新读取数据库恢复，无需把全部消息加载到内存。各 channel 五秒未收到 ACK 则重发；每十五秒 Ping，四十五秒无 Pong 断开。客户端需要在 SQLite 写入提交后 ACK，重复投递只补发 ACK。接收端与本机启动方式见 [客户端说明](../../../client/adaptor/README.md)。这条链路只确认接收，尚不运行 Pi。
+连接建立时从数据库发现未确认的 channel，并读取各自队首；`POST /messages` 事务入队提交后立即通过进程内通知唤醒对应在线 Agent 的连接协程推送新消息，同时保留连接期间每秒检查作为五秒未确认重发与兜底机制。连接断开或 Trigger 重启不会删除未确认记录，重连后重新读取数据库恢复，无需把全部消息加载到内存。各 channel 五秒未收到 ACK 则重发；每十五秒 Ping，四十五秒无 Pong 断开。客户端需要在 SQLite 写入提交后 ACK，重复投递只补发 ACK。接收端与本机启动方式见 [客户端说明](../../../client/adaptor/README.md)。这条链路只确认接收，尚不运行 Pi。
 
 ## 数据库
 
@@ -125,8 +125,8 @@ TRIGGER_TEST_CONFIG="$PWD/localdeploy/trigger/config.json" go test -race ./serve
 
 同一测试开关还运行 `TestAdaptorEndToEnd`：启动真实 IM 和 Node adaptor，通过 IM 接口创建单聊/群聊、添加/移除成员、解散群聊和发送消息，验证订阅同步、群聊 @ 选择、WS 鉴权、重复连接拒绝、SQLite 落盘 ACK、重复投递、三端重启、Trigger 不可用时 IM 仍持久化消息并在重启后补发，以及凭据到期关闭。运行前在仓库根安装 npm 依赖；测试不访问业务库，不发出模型请求。
 
-`TestIMTriggerSyncEndToEnd` 在测试进程内组装真实 IM、Trigger、HTTP、MySQL 和 WS，验证 Trigger 不可用时创建 Agent、登记重试及响应丢失后的幂等处理、完整业务接口、停机补发、同步循环重启、远端入队后响应丢失的重试去重、真人和 Agent 消息载荷、退订及解散顺序。该测试不依赖 Node，也不启动额外的服务二进制。
+`TestIMTriggerSyncEndToEnd` 在测试进程内组装真实 IM、Trigger、HTTP、MySQL 和 WS，验证 Trigger 不可用时创建 Agent、登记重试及响应丢失后的幂等处理、完整业务接口、停机补发、同步循环重启、远端入队后响应丢失的重试去重、真人和 Agent 消息载荷、退订及解散顺序；`TestIMToTriggerWSLowLatency` 进一步验证 IM → Trigger → WS 两级实时唤醒的端到端低延迟投递。该测试不依赖 Node，也不启动额外的服务二进制。
 
-`TestChannelDeliveryOrderACKAndRecovery` 使用隔离 MySQL 和真实 WS，验证 channel 内按序号取队首、序号缺口、跨 channel 独立 ACK、新 channel 发现、超时重发、忽略非在途 ACK，以及重启恢复和 Agent 间隔离。
+`TestChannelDeliveryOrderACKAndRecovery` 使用隔离 MySQL 和真实 WS，验证 channel 内按序号取队首、序号缺口、跨 channel 独立 ACK、新 channel 发现、超时重发、忽略非在途 ACK，以及重启恢复和 Agent 间隔离；`TestImmediateDeliveryNotification` 验证入队提交后在线多 Agent 即时唤醒推送与离线留存补发。
 
 `TRIGGER_TEST_CONFIG` 仅对指定配置执行 MySQL 只读检查：打开独立连接池、检查现有表、验证 HTTP 到数据库的链路，并确认关闭该连接池后健康检查返回 `503`。不会向本机业务库写入测试数据或修改表结构。

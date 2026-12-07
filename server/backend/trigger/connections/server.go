@@ -15,18 +15,39 @@ import (
 	"starrychat/backend/trigger/repository"
 )
 
+type activeConnection struct {
+	conn   *websocket.Conn
+	notify chan struct{}
+}
+
 // Server owns one live connection per Agent in the single Trigger process.
 type Server struct {
 	store  *repository.Repository
 	im     *imclient.Client
 	mu     sync.Mutex
-	active map[string]*websocket.Conn
+	active map[string]*activeConnection
 	closed bool
 	wg     sync.WaitGroup
 }
 
 func New(store *repository.Repository, im *imclient.Client) *Server {
-	return &Server{store: store, im: im, active: make(map[string]*websocket.Conn)}
+	return &Server{store: store, im: im, active: make(map[string]*activeConnection)}
+}
+
+func (s *Server) Notify(agentIDs ...string) {
+	if len(agentIDs) == 0 {
+		return
+	}
+	s.mu.Lock()
+	for _, id := range agentIDs {
+		if active, ok := s.active[id]; ok {
+			select {
+			case active.notify <- struct{}{}:
+			default:
+			}
+		}
+	}
+	s.mu.Unlock()
 }
 
 func (s *Server) authenticate(r *http.Request) (imclient.Identity, int) {
@@ -74,7 +95,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.mu.Unlock()
 		return
 	}
-	s.active[who.AgentID] = conn
+	notify := make(chan struct{}, 1)
+	s.active[who.AgentID] = &activeConnection{conn: conn, notify: notify}
 	s.wg.Add(1)
 	s.mu.Unlock()
 	defer func() {
@@ -84,10 +106,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.mu.Unlock()
 		s.wg.Done()
 	}()
-	s.serve(r.Context(), conn, who)
+	s.serve(r.Context(), conn, who, notify)
 }
 
-func (s *Server) serve(ctx context.Context, conn *websocket.Conn, who imclient.Identity) {
+func (s *Server) serve(ctx context.Context, conn *websocket.Conn, who imclient.Identity, notify <-chan struct{}) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	write := func(value any) error {
@@ -181,6 +203,10 @@ func (s *Server) serve(ctx context.Context, conn *websocket.Conn, who imclient.I
 			if conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(5*time.Second)) != nil {
 				return
 			}
+		case <-notify:
+			if send() != nil {
+				return
+			}
 		case <-poll.C:
 			if send() != nil {
 				return
@@ -206,8 +232,8 @@ func (s *Server) serve(ctx context.Context, conn *websocket.Conn, who imclient.I
 func (s *Server) Close() {
 	s.mu.Lock()
 	s.closed = true
-	for _, conn := range s.active {
-		conn.Close()
+	for _, active := range s.active {
+		active.conn.Close()
 	}
 	s.mu.Unlock()
 	s.wg.Wait()

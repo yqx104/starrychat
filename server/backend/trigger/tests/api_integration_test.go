@@ -88,7 +88,7 @@ func TestTriggerAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	svc := service.New(store)
+	svc := service.New(store, nil)
 	api := httptest.NewServer(handler.New(svc))
 	t.Cleanup(api.Close)
 	agents := []string{newID(t), newID(t), newID(t)}
@@ -322,7 +322,7 @@ func TestTriggerAPI(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer reopened.Close()
-		after, err := service.New(reopened).Subscribe(t.Context(), model.SubscribeInput{Source: src, AgentIDs: agents[:1]})
+		after, err := service.New(reopened, nil).Subscribe(t.Context(), model.SubscribeInput{Source: src, AgentIDs: agents[:1]})
 		if err != nil || !reflect.DeepEqual(before, after) {
 			t.Fatalf("subscription changed after reopening: %+v %v", after, err)
 		}
