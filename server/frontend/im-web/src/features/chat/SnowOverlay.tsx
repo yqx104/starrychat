@@ -22,7 +22,7 @@ export function resetSharedSnowSimulation() {
 let cachedFrostUrl: string | null | undefined;
 
 /**
- * Generates a tileable dendritic ice-crystal frost texture once and caches it.
+ * Generates fine ice needles and powder at 2x resolution, then caches the texture.
  * Returns null in non-Canvas test environments (e.g. jsdom).
  */
 export function getFrostTextureUrl(): string | null {
@@ -32,8 +32,10 @@ export function getFrostTextureUrl(): string | null {
     return null;
   }
   const canvas = document.createElement('canvas');
-  canvas.width = 240;
-  canvas.height = 160;
+  const width = 240;
+  const height = 160;
+  canvas.width = width * 2;
+  canvas.height = height * 2;
   let ctx: CanvasRenderingContext2D | null = null;
   try {
     ctx = canvas.getContext('2d');
@@ -52,46 +54,48 @@ export function getFrostTextureUrl(): string | null {
     return seed / 0xffffffff;
   };
 
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.scale(2, 2);
   ctx.lineCap = 'round';
 
-  // 1. Fine dendritic frost needles with 60-degree crystal branches
-  for (let i = 0; i < 85; i++) {
-    const x = rand() * canvas.width;
-    const y = rand() * canvas.height;
+  // Small, paired branches read as frost growing across glass rather than large snowflake icons.
+  for (let i = 0; i < 190; i++) {
+    const x = rand() * width;
+    const y = rand() * height;
     const angle = rand() * Math.PI * 2;
-    const len = 7 + rand() * 19;
-    const alpha = 0.08 + rand() * 0.22;
+    const len = 4 + rand() ** 2 * 20;
+    const alpha = 0.12 + rand() * 0.28;
 
     const x2 = x + Math.cos(angle) * len;
     const y2 = y + Math.sin(angle) * len;
 
     ctx.strokeStyle = `rgba(236, 246, 255, ${alpha})`;
-    ctx.lineWidth = 0.45 + rand() * 0.55;
+    ctx.lineWidth = 0.25 + rand() * 0.35;
     ctx.beginPath();
     ctx.moveTo(x, y);
     ctx.lineTo(x2, y2);
 
-    const branches = 1 + Math.floor(rand() * 3);
-    for (let b = 0; b < branches; b++) {
-      const t = 0.3 + rand() * 0.55;
+    const branches = 3 + Math.floor(rand() * 4);
+    for (let b = 1; b <= branches; b++) {
+      const t = b / (branches + 1);
       const bx = x + (x2 - x) * t;
       const by = y + (y2 - y) * t;
-      const bLen = len * (0.28 + rand() * 0.28);
-      const side = rand() > 0.5 ? 1 : -1;
-      const bAngle = angle + side * (Math.PI / 3);
-      ctx.moveTo(bx, by);
-      ctx.lineTo(bx + Math.cos(bAngle) * bLen, by + Math.sin(bAngle) * bLen);
+      for (const side of [-1, 1]) {
+        const bLen = len * (1 - t) * (0.2 + rand() * 0.3);
+        const bAngle = angle + side * (Math.PI / 3);
+        ctx.moveTo(bx, by);
+        ctx.lineTo(bx + Math.cos(bAngle) * bLen, by + Math.sin(bAngle) * bLen);
+      }
     }
     ctx.stroke();
   }
 
   // 2. Fine powdery frost micro-crystals
-  for (let i = 0; i < 260; i++) {
-    const x = rand() * canvas.width;
-    const y = rand() * canvas.height;
-    const r = 0.35 + rand() * 0.95;
-    const alpha = 0.06 + rand() * 0.24;
+  for (let i = 0; i < 4200; i++) {
+    const x = rand() * width;
+    const y = rand() * height;
+    const r = 0.2 + rand() ** 2 * 0.65;
+    const patch = 0.55 + 0.45 * Math.sin(x * 0.065 + Math.cos(y * 0.08) * 2) ** 2;
+    const alpha = (0.1 + rand() * 0.38) * patch;
     ctx.fillStyle = `rgba(244, 250, 255, ${alpha})`;
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
@@ -158,6 +162,20 @@ export function SnowOverlay({
     }
     if (!ctx) return;
 
+    // A cached soft-edged sprite avoids hard white discs without adding a glowing halo.
+    const flakeSprite = document.createElement('canvas');
+    flakeSprite.width = 32;
+    flakeSprite.height = 32;
+    const spriteCtx = flakeSprite.getContext('2d');
+    if (!spriteCtx) return;
+    const softness = spriteCtx.createRadialGradient(16, 16, 0, 16, 16, 16);
+    softness.addColorStop(0, 'rgba(248, 251, 255, 1)');
+    softness.addColorStop(0.5, 'rgba(248, 251, 255, 0.96)');
+    softness.addColorStop(0.8, 'rgba(248, 251, 255, 0.7)');
+    softness.addColorStop(1, 'rgba(248, 251, 255, 0)');
+    spriteCtx.fillStyle = softness;
+    spriteCtx.fillRect(0, 0, 32, 32);
+
     let rafId = 0;
     let lastTime = performance.now();
     let prevBoxTop: number | null = null;
@@ -173,7 +191,8 @@ export function SnowOverlay({
         canvas.height = pixelH;
       }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      sharedSimulation.resizeViewport(rect.width, rect.height);
+      const box = measureRelativeBox(canvas, composerBoxRef.current);
+      sharedSimulation.resizeViewport(rect.width, rect.height, box?.top ?? SNOW_BAND_ABOVE_PX);
     };
 
     syncCanvasSize();
@@ -196,7 +215,7 @@ export function SnowOverlay({
       }
       if (!hasSnow) return;
 
-      const baseY = box.top + 1.1;
+      const baseY = box.top - 0.4;
       const startX = box.left + CORNER_INSET;
       const endX = box.left + len - 1 - CORNER_INSET;
 
@@ -207,8 +226,8 @@ export function SnowOverlay({
       grad.addColorStop(1, '#d7e2f1');
 
       context.fillStyle = grad;
-      context.shadowColor = 'rgba(214, 234, 255, 0.28)';
-      context.shadowBlur = 5;
+      context.shadowColor = 'rgba(214, 234, 255, 0.18)';
+      context.shadowBlur = 0.8;
 
       context.beginPath();
       context.moveTo(startX, baseY);
@@ -217,7 +236,7 @@ export function SnowOverlay({
       let prevY = baseY - pile[CORNER_INSET];
       context.lineTo(prevX, prevY);
 
-      const step = 2;
+      const step = 1;
       for (let i = CORNER_INSET + step; i < len - CORNER_INSET; i += step) {
         const currX = box.left + i;
         const currY = baseY - pile[i];
@@ -261,17 +280,16 @@ export function SnowOverlay({
       const boxTop = box ? box.top : bandH;
 
       for (const f of sharedSimulation.flakes) {
-        const topFade = smoothstep(0, 34, f.y);
+        const topFade = smoothstep(0, 24, f.y);
         const sideFade = smoothstep(0, 18, f.x) * smoothstep(0, 18, bandW - f.x);
         const bottomFade = f.y <= boxTop ? 1 : 1 - smoothstep(boxTop + 4, bandH - 6, f.y);
         const alpha = f.opacity * topFade * sideFade * bottomFade;
         if (alpha <= 0.015) continue;
 
-        ctx.beginPath();
-        ctx.fillStyle = `rgba(248, 251, 255, ${alpha})`;
-        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.globalAlpha = alpha;
+        ctx.drawImage(flakeSprite, f.x - f.r, f.y - f.r, f.r * 2, f.r * 2);
       }
+      ctx.globalAlpha = 1;
 
       // 2. Accumulated snowbank on top of the composer
       if (box) {
@@ -283,11 +301,10 @@ export function SnowOverlay({
         const fade = 1 - Math.pow(s.life / s.maxLife, 1.65);
         const alpha = Math.max(0, s.opacity * fade);
         if (alpha <= 0.02) continue;
-        ctx.beginPath();
-        ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
-        ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.globalAlpha = alpha;
+        ctx.drawImage(flakeSprite, s.x - s.r, s.y - s.r, s.r * 2, s.r * 2);
       }
+      ctx.globalAlpha = 1;
 
       rafId = window.requestAnimationFrame(renderFrame);
     };

@@ -5,7 +5,12 @@ import { api } from '../src/api/client';
 import type { Conversation, Participant } from '../src/api/types';
 import { App } from '../src/app/App';
 import { Composer } from '../src/features/chat/Composer';
-import { CORNER_INSET, SnowSimulation, type BoxRect } from '../src/features/chat/snowPhysics';
+import {
+  CORNER_INSET,
+  MAX_PILE_HEIGHT,
+  SnowSimulation,
+  type BoxRect,
+} from '../src/features/chat/snowPhysics';
 import { SKIN_STORAGE_KEY } from '../src/features/settings/skins';
 import { testID } from './ids';
 
@@ -38,6 +43,45 @@ describe('skin settings and winter snow composer effect', () => {
 
   afterEach(() => {
     window.localStorage.removeItem(SKIN_STORAGE_KEY);
+  });
+
+  it('keeps the same snowfall band and density when a multiline editor grows', () => {
+    const sim = new SnowSimulation(createDeterministicRng(7));
+    sim.resizeViewport(800, 220, 124);
+    const positions = sim.flakes.map(({ x, y }) => ({ x, y }));
+    expect(positions.every(({ y }) => y >= 0 && y < 124)).toBe(true);
+
+    sim.resizeViewport(800, 420, 124);
+    expect(sim.flakes.map(({ x, y }) => ({ x, y }))).toEqual(positions);
+  });
+
+  it('uses elapsed time for falling speed and does not advance on a zero-time frame', () => {
+    const travel = (dt: number) => {
+      const sim = new SnowSimulation(createDeterministicRng(3));
+      sim.resizeViewport(800, 220, 124);
+      sim.flakes = [{ ...sim.flakes[0], x: 400, y: 0 }];
+      for (let i = 0; i < 60 / dt; i++) sim.step(dt, null);
+      const y = sim.flakes[0].y;
+      sim.step(0, null);
+      expect(sim.flakes[0].y).toBe(y);
+      return y;
+    };
+    expect(travel(0.5)).toBeCloseTo(travel(1), 8);
+  });
+
+  it('rebuilds a shaken ridge without growing past the thin snow cap during prolonged snowfall', () => {
+    const sim = new SnowSimulation(createDeterministicRng(99));
+    const box: BoxRect = { left: 18, top: 124, width: 600, height: 96 };
+    sim.resizeViewport(636, 220, box.top);
+    sim.syncBoxWidth(box.width);
+    for (let i = 0; i < 25; i++) sim.shake(box, 'type');
+    const shakenMass = sim.totalPileMass();
+    for (let frame = 0; frame < 60 * 180; frame++) sim.step(1, box);
+
+    expect(sim.totalPileMass()).toBeGreaterThan(shakenMass);
+    expect(Math.max(...sim.pile)).toBeLessThanOrEqual(MAX_PILE_HEIGHT);
+    const ridge = sim.pile.slice(CORNER_INSET + 22, -CORNER_INSET - 22);
+    expect(Math.max(...ridge) - Math.min(...ridge)).toBeGreaterThan(0.5);
   });
 
   it('accumulates falling snowflakes on the composer top edge and tapers rounded corners', () => {

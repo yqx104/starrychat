@@ -30,13 +30,14 @@ export interface SplashFlake {
 
 export const CORNER_INSET = 15;
 export const EDGE_TAPER = 22;
-export const MAX_PILE_HEIGHT = 10.5;
-const GRAVITY = 0.125;
+export const MAX_PILE_HEIGHT = 5.5;
+const GRAVITY = 0.095;
 const MAX_SPLASHES = 140;
 
 export class SnowSimulation {
   width = 0;
   height = 0;
+  private fallHeight = 0;
   pile = new Float32Array(0);
   flakes: Flake[] = [];
   splashes: SplashFlake[] = [];
@@ -47,17 +48,19 @@ export class SnowSimulation {
     this.rng = rng;
   }
 
-  resizeViewport(width: number, height: number) {
+  resizeViewport(width: number, height: number, fallHeight = height) {
     const nextW = Math.max(0, Math.floor(width));
     const nextH = Math.max(0, Math.floor(height));
     if (nextW === 0 || nextH === 0) return;
 
     const prevW = this.width;
-    const prevH = this.height;
+    const prevH = this.fallHeight;
     this.width = nextW;
     this.height = nextH;
+    this.fallHeight = Math.min(nextH, Math.max(1, fallHeight));
 
-    const targetCount = Math.max(24, Math.min(52, Math.round((nextW * nextH) / 4500)));
+    // The snowfall density belongs to the air above the editor, not its textarea height.
+    const targetCount = Math.max(18, Math.min(58, Math.round((nextW * this.fallHeight) / 2200)));
 
     if (this.flakes.length === 0) {
       for (let i = 0; i < targetCount; i++) {
@@ -68,7 +71,7 @@ export class SnowSimulation {
 
     if (prevW > 0 && prevH > 0) {
       const scaleX = nextW / prevW;
-      const scaleY = nextH / prevH;
+      const scaleY = this.fallHeight / prevH;
       for (const flake of this.flakes) {
         flake.x *= scaleX;
         flake.y *= scaleY;
@@ -128,28 +131,28 @@ export class SnowSimulation {
     const p3 = this.rng() * Math.PI * 2;
     for (let i = CORNER_INSET; i < len - CORNER_INSET; i++) {
       const wave =
-        2.35 +
-        Math.sin(i * 0.045 + p1) * 0.62 +
-        Math.sin(i * 0.13 + p2) * 0.42 +
-        Math.cos(i * 0.31 + p3) * 0.28 +
-        (this.rng() - 0.5) * 0.22;
+        1.9 +
+        Math.sin(i * 0.045 + p1) * 0.5 +
+        Math.sin(i * 0.19 + p2) * 0.4 +
+        Math.cos(i * 0.47 + p3) * 0.25 +
+        (this.rng() - 0.5) * 0.28;
       target[i] = Math.max(0, wave * this.edgeFactor(i, len));
     }
     this.relaxPile(target);
   }
 
   private createFlake(randomY: boolean): Flake {
-    const depth = this.rng(); // 0 = far, 1 = near
-    const r = 0.85 + depth * 2.05;
+    const depth = this.rng() ** 1.3; // Mostly fine distant snow, with a few larger near flakes.
+    const r = 0.5 + depth * 1.3;
     return {
       x: this.rng() * Math.max(1, this.width),
-      y: randomY ? this.rng() * Math.max(1, this.height) : -4 - this.rng() * 18,
+      y: randomY ? this.rng() * this.fallHeight : -4 - this.rng() * 18,
       r,
-      vy: 0.48 + depth * 0.98 + this.rng() * 0.24,
-      windAmp: 0.22 + depth * 0.38,
-      windSpeed: 0.012 + this.rng() * 0.018,
+      vy: 0.23 + depth * 0.45 + this.rng() * 0.1,
+      windAmp: 0.08 + depth * 0.16,
+      windSpeed: 0.004 + this.rng() * 0.006,
       phase: this.rng() * Math.PI * 2,
-      opacity: 0.24 + depth * 0.68,
+      opacity: 0.35 + depth * 0.5,
     };
   }
 
@@ -157,7 +160,7 @@ export class SnowSimulation {
     const len = this.pile.length;
     if (len <= CORNER_INSET * 2) return;
     const center = Math.round(localX);
-    const radius = 6;
+    const radius = 4;
     for (let d = -radius; d <= radius; d++) {
       const idx = center + d;
       if (idx <= CORNER_INSET || idx >= len - CORNER_INSET) continue;
@@ -202,8 +205,8 @@ export class SnowSimulation {
     if (!box || len <= CORNER_INSET * 2 + 8) return;
 
     const isSend = kind === 'send';
-    const settleScale = isSend ? 0.66 : 0.955;
-    const settleFlat = isSend ? 0.28 : 0.045;
+    const settleScale = isSend ? 0.66 : 0.986;
+    const settleFlat = isSend ? 0.28 : 0.008;
 
     // Collect candidate indices that currently hold snow so bounces originate from visible snowbanks.
     const candidates: number[] = [];
@@ -227,8 +230,8 @@ export class SnowSimulation {
       chosenSpots.push({ idx, height: this.pile[idx] });
 
       // Carve a soft crater at the shaken spot.
-      const radius = isSend ? 24 : 14;
-      const depth = isSend ? 1.85 : 0.88 + this.rng() * 0.45;
+      const radius = isSend ? 20 : 9;
+      const depth = isSend ? 1.45 : 0.28 + this.rng() * 0.2;
       for (let d = -radius; d <= radius; d++) {
         const p = idx + d;
         if (p <= CORNER_INSET || p >= len - CORNER_INSET) continue;
@@ -262,8 +265,8 @@ export class SnowSimulation {
           y: box.top - spot.height * 0.85,
           vx: (this.rng() - 0.5) * (isSend ? 3.4 : 2.35),
           vy: -(1.35 + this.rng() * (isSend ? 2.85 : 2.05)) * strength,
-          r: 0.95 + this.rng() * 1.75,
-          opacity: 0.72 + this.rng() * 0.28,
+          r: 0.5 + this.rng() * 0.95,
+          opacity: 0.55 + this.rng() * 0.3,
           life: 0,
           maxLife,
           bounced: false,
@@ -273,12 +276,17 @@ export class SnowSimulation {
   }
 
   step(dtNorm: number, box: BoxRect | null) {
-    const dt = Math.max(0.2, Math.min(2.4, dtNorm));
+    const dt = Math.max(0, Math.min(2.4, dtNorm));
     if (box) {
       this.syncBoxWidth(box.width, true);
     }
 
     const pileLen = this.pile.length;
+    // Slow settling keeps long-running snowfall from turning the ridge into a flat white bar.
+    const settling = Math.pow(0.99985, dt);
+    for (let i = CORNER_INSET; i < pileLen - CORNER_INSET; i++) {
+      this.pile[i] *= settling;
+    }
 
     // 1. Update falling snowflakes
     for (let i = 0; i < this.flakes.length; i++) {
@@ -296,7 +304,7 @@ export class SnowSimulation {
         if (localX > CORNER_INSET && localX < pileLen - CORNER_INSET) {
           const surfaceY = box.top - this.pile[localX];
           if (prevY <= surfaceY + 4 && f.y >= surfaceY) {
-            this.depositSnow(localX, 0.28 + f.r * 0.22);
+            this.depositSnow(localX, 0.18 + f.r * 0.16);
             this.flakes[i] = this.createFlake(false);
             continue;
           }
