@@ -109,7 +109,7 @@ test('sessions dispatch concurrently, preserve per-session order/provenance and 
   assert.match(groupPrompt, /\nconversation_id: group \(Team\)\n/);
   assert.match(groupPrompt, /\nsender: human \(human, Owner\)\n/);
   assert.match(groupPrompt, /\nquoted_message_id: quoted-original\n/);
-  assert.match(groupPrompt, /\nmentioned_agent_ids: a \(agent, Agent a\)\n/);
+  assert.match(groupPrompt, /\nmentioned: a \(agent, Agent a\)\n/);
   assert.doesNotMatch(groupPrompt, /adaptor_input_id|channel_id/);
   assert.equal(f.inputs('a')[0].receipt_disposition, 'queued');
   assert.notEqual(prompts[0].pid, f.prompts('b')[0].pid);

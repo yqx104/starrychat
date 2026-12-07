@@ -2,7 +2,7 @@ import type { Agent, InboxRow, Message } from '../model/types.ts';
 
 export function formatSystemPrompt(agent: Pick<Agent, 'agent_id' | 'name'>, systemPrompt: string | null): string | null {
   if (systemPrompt === null || !systemPrompt.trim()) return systemPrompt;
-  return `[当前身份]\nagent_id: ${agent.agent_id}\nname: ${agent.name}\n---\n\n${systemPrompt}`;
+  return `[当前身份]\nparticipant_id: ${agent.agent_id}\nkind: agent\nname: ${agent.name}\n---\n\n${systemPrompt}`;
 }
 
 function formatParticipant(id: string, kind?: string, name?: string): string {
@@ -41,7 +41,7 @@ export function formatInput(row: InboxRow): string {
     ? message.mentioned_participants.map(item => formatParticipant(item.participant_id, item.kind, item.name))
     : (message.mentioned_agent_ids ?? []).map(id => formatParticipant(id));
   if (mentions.length > 0) {
-    lines.push(`mentioned_agent_ids: ${mentions.join(', ')}`);
+    lines.push(`mentioned: ${mentions.join(', ')}`);
   }
   lines.push(`time: ${formatTimestamp(message.created_at)}`, '---', message.content);
   return lines.join('\n');

@@ -71,7 +71,7 @@ export class PiSession implements Session {
       const credentials = await this.credentials.start();
       if (this.closed) throw new Error('Pi 会话已关闭');
       this.rpc = new PiRpc({ cliPath: this.config.cliPath, cwd: this.config.cwd,
-        env: isolatedEnvironment(this.config.agentDir), args,
+        env: isolatedEnvironment(this.config.agentDir, this.config.env, this.config.binDirs), args,
         bootstrap: { config: bootstrapConfig, systemPrompt, credentials, runtimeDir: this.runtimeDir } });
       const mapDisplayEvent = createDisplayEventMapper();
       this.rpc.onEvent(event => {

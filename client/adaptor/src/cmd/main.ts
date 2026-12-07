@@ -23,6 +23,11 @@ const agents = new Agents(store, config, connections, sessions);
 const server = createApp(config, agents, sessions, () => store.checkHealth(), providers);
 const address = new URL(`http://${config.address}`);
 server.listen(Number(address.port), address.hostname.replace(/^\[|\]$/g, ''), () => {
+  const bound = server.address();
+  if (bound && typeof bound === 'object') {
+    const host = bound.address.includes(':') ? `[${bound.address}]` : bound.address;
+    sessions.setAdaptorUrl(`http://${host}:${bound.port}`);
+  }
   connections.startAll();
   sessions.startAll(); dispatcher.start();
   console.log(`Adaptor 已就绪：http://${config.address}`);

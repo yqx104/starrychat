@@ -1,7 +1,7 @@
 import type { Agent } from '../model/types.ts';
 import type { Config } from '../config/config.ts';
 import { APIError } from '../model/errors.ts';
-import { login } from '../clients/im.ts';
+import { login, proxyImRequest } from '../clients/im.ts';
 import { Store } from '../repository/store.ts';
 import { Connections } from './connections.ts';
 import { Sessions } from './sessions.ts';
@@ -55,6 +55,16 @@ export class Agents {
   }
 
   inbox(id: string, before: number, limit: number) { this.require(id); return this.store.inbox(id, before, limit); }
+
+  proxyIm(id: string, method: 'GET' | 'POST', pathWithQuery: string, payload?: unknown) {
+    const agent = this.require(id);
+    return proxyImRequest(
+      this.config.im_base_url,
+      { token: agent.token, expires_at: agent.credential_expires_at },
+      (previousToken, token, expiresAt) => this.store.renewCredentials(id, previousToken, token, expiresAt),
+      { method, pathWithQuery, body: payload },
+    );
+  }
 }
 
 export function publicAgent(agent: Agent) {

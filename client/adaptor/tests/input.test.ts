@@ -47,7 +47,7 @@ test('formatInput renders group message with title, sender name, quote, and ment
   assert.equal(lines[4], 'quoted_message_id: 019c6666-6666-7666-8666-666666666666');
   assert.equal(
     lines[5],
-    'mentioned_agent_ids: 019c1111-1111-7111-8111-111111111111 (agent, 小助手), 019c7777-7777-7777-8777-777777777777 (agent, 代码审查员)',
+    'mentioned: 019c1111-1111-7111-8111-111111111111 (agent, 小助手), 019c7777-7777-7777-8777-777777777777 (agent, 代码审查员)',
   );
   assert.match(lines[6], /^time: \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/);
   assert.equal(lines[7], '---');
@@ -80,14 +80,14 @@ test('formatInput omits empty quote and mentions in direct chat and renders agen
   assert.match(lines[4], /^time: \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/);
   assert.equal(lines[5], '---');
   assert.equal(lines.slice(6).join('\n'), '第一行\n第二行');
-  assert.doesNotMatch(prompt, /quoted_message_id|mentioned_agent_ids/);
+  assert.doesNotMatch(prompt, /quoted_message_id|mentioned:/);
 });
 
 test('formatSystemPrompt prepends agent identity block and leaves empty prompts untouched', () => {
   const agent = { agent_id: '019c1111-1111-7111-8111-111111111111', name: '小助手' };
   assert.equal(
     formatSystemPrompt(agent, '你是一个严谨的助手。'),
-    '[当前身份]\nagent_id: 019c1111-1111-7111-8111-111111111111\nname: 小助手\n---\n\n你是一个严谨的助手。',
+    '[当前身份]\nparticipant_id: 019c1111-1111-7111-8111-111111111111\nkind: agent\nname: 小助手\n---\n\n你是一个严谨的助手。',
   );
   assert.equal(formatSystemPrompt(agent, null), null);
   assert.equal(formatSystemPrompt(agent, '   '), '   ');

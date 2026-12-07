@@ -1,4 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { APIError } from '../model/errors.ts';
 import { ConfigurationError, RestartRequiredError, errorMessage, type Harness, type HarnessContext,
   type HistoryPage, type SecretStore, type Session, type SessionConfig, type SessionEvent, type SessionState, type StoredConfiguration } from '@starrychat/adaptor-contracts';
@@ -10,6 +13,7 @@ import { agentDirectories, prepareAgentDirectories } from './directories.ts';
 
 const MAX_LIVE_EVENTS = 300;
 const MAX_DETAIL_CHARS = 32_768;
+const DEFAULT_IM_CLI_BIN_DIR = fileURLToPath(new URL('../../../im-cli/bin', import.meta.url));
 
 export interface Runtime {
   session: Session | null; record: SessionRecord; ready: boolean; status: string;
@@ -41,11 +45,31 @@ export class Sessions {
   private timelines = new Map<string, SessionTimeline>();
   private sequence = 0;
   private closed = false;
+  private adaptorUrl: string;
   onReady: (agentId: string) => void = () => {};
   readonly eventEpoch = randomUUID();
 
   constructor(store: Store, config: Config, harnesses: readonly Harness[]) {
     this.store = store; this.config = config; this.harnesses = harnesses;
+    this.adaptorUrl = `http://${config.address}`;
+  }
+
+  setAdaptorUrl(url: string) {
+    this.adaptorUrl = url.replace(/\/+$/, '');
+  }
+
+  private sessionEnv(agentId: string): Record<string, string> {
+    return {
+      STARRY_ADAPTOR_URL: this.adaptorUrl,
+      STARRY_AGENT_ID: agentId,
+    };
+  }
+
+  private sessionBinDirs(): string[] {
+    const dirs: string[] = [];
+    if (existsSync(DEFAULT_IM_CLI_BIN_DIR)) dirs.push(DEFAULT_IM_CLI_BIN_DIR);
+    dirs.push(dirname(process.execPath));
+    return dirs;
   }
 
   private requireAgent(agentId: string) {
@@ -434,6 +458,8 @@ export class Sessions {
           systemPrompt: formatSystemPrompt(agent, config.systemPrompt),
           secrets: this.secrets(runtime),
           providers: this.store.providers(),
+          env: this.sessionEnv(agentId),
+          binDirs: this.sessionBinDirs(),
         });
         runtime.session = session;
         const saveReference = (ref: unknown) => {

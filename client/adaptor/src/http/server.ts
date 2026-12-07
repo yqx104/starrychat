@@ -5,6 +5,7 @@ import { Agents } from '../service/agents.ts';
 import { Providers } from '../service/providers.ts';
 import { Sessions } from '../service/sessions.ts';
 import { handleAgents } from './agents.ts';
+import { handleImProxy } from './im-proxy.ts';
 import { handleProviders } from './providers.ts';
 import { handleSessions } from './sessions.ts';
 import { json } from './json.ts';
@@ -29,6 +30,7 @@ export function createApp(
         json(response, 200, { adaptor_id: config.adaptor_id, im_base_url: config.im_base_url, trigger_ws_url: config.trigger_ws_url }); return;
       }
       if (providers && await handleProviders(request, response, url, providers)) return;
+      if (await handleImProxy(request, response, url, agents)) return;
       if (await handleSessions(request, response, url, sessions)) return;
       if (await handleAgents(request, response, url, agents)) return;
       throw new APIError(404, 'NOT_FOUND', '接口不存在');

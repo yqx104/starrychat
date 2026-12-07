@@ -13,5 +13,7 @@ export interface PiSessionOptions {
   providers?: ProviderCredentialRecord[];
   systemPrompt: string | null; secrets: SecretStore;
   nativeRef: NativeRef; allowCreate: boolean;
+  env?: Record<string, string>;
+  binDirs?: string[];
 }
 export type PiSessionState = SessionState & { nativeRef: NativeRef };

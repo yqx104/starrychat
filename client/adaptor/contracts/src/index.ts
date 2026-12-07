@@ -136,6 +136,9 @@ export interface SessionConfig extends HarnessContext {
 export interface OpenConfig extends SessionConfig {
   secrets: SecretStore;
   providers: ProviderCredentialRecord[];
+  // Harness-neutral environment variables and executable directories injected into session tools/subprocesses.
+  env?: Record<string, string>;
+  binDirs?: string[];
 }
 export interface ConfigView {
   config: Record<string, unknown>;
