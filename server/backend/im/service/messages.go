@@ -64,8 +64,10 @@ func (s *Service) SendMessage(ctx context.Context, caller model.RequestContext, 
 		if err != nil {
 			return model.Message{}, err
 		}
+		mentionedParticipants := make([]model.TriggerMentionedParticipant, 0, len(mentions))
 		for _, id := range mentions {
-			if _, err := requireOwnedAgent(ctx, q, ownerID, id); err != nil {
+			agent, err := requireOwnedAgent(ctx, q, ownerID, id)
+			if err != nil {
 				return model.Message{}, err
 			}
 			exists, err := memberExists(ctx, q, input.ConversationID, id)
@@ -75,6 +77,11 @@ func (s *Service) SendMessage(ctx context.Context, caller model.RequestContext, 
 			if !exists {
 				return model.Message{}, businessError("INVALID_OPERATION", "Mentioned agent is not a member of this conversation.")
 			}
+			mentionedParticipants = append(mentionedParticipants, model.TriggerMentionedParticipant{
+				ParticipantID: agent.ParticipantID,
+				Kind:          agent.Kind,
+				Name:          agent.Name,
+			})
 		}
 		if err := quotedMessage(ctx, q, input.ConversationID, input.QuotedMessageID); err != nil {
 			return model.Message{}, err
@@ -95,7 +102,14 @@ func (s *Service) SendMessage(ctx context.Context, caller model.RequestContext, 
 		if err != nil {
 			return model.Message{}, err
 		}
-		event := model.TriggerMessage{Message: message, ChannelType: triggerSource(conversation).ChannelType, SenderKind: sender.Kind}
+		event := model.TriggerMessage{
+			Message:               message,
+			ChannelType:           triggerSource(conversation).ChannelType,
+			ConversationTitle:     conversation.Title,
+			SenderKind:            sender.Kind,
+			SenderName:            sender.Name,
+			MentionedParticipants: mentionedParticipants,
+		}
 		return message, q.EnqueueTrigger(ctx, &conversation.ConversationID, model.TriggerSendMessage, event)
 	})
 }

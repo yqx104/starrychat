@@ -11,15 +11,24 @@ export interface Agent {
   updated_at: number;
 }
 
+export interface MentionedParticipant {
+  participant_id: string;
+  kind: string;
+  name: string;
+}
+
 export interface Message {
   message_id: string;
   channel_type: 'im_direct' | 'im_group';
   conversation_id: string;
+  conversation_title?: string | null;
   message_seq: number;
   sender_id: string;
   sender_kind: string;
+  sender_name?: string;
   content: string;
   mentioned_agent_ids: string[];
+  mentioned_participants?: MentionedParticipant[];
   quoted_message_id: string | null;
   created_at: number;
 }

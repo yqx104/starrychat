@@ -21,10 +21,19 @@ type TriggerUnsubscription struct {
 	AgentID string `json:"agent_id"`
 }
 
+type TriggerMentionedParticipant struct {
+	ParticipantID string          `json:"participant_id"`
+	Kind          ParticipantKind `json:"kind"`
+	Name          string          `json:"name"`
+}
+
 type TriggerMessage struct {
 	Message
-	ChannelType string          `json:"channel_type"`
-	SenderKind  ParticipantKind `json:"sender_kind"`
+	ChannelType           string                        `json:"channel_type"`
+	ConversationTitle     *string                       `json:"conversation_title,omitempty"`
+	SenderKind            ParticipantKind               `json:"sender_kind"`
+	SenderName            string                        `json:"sender_name"`
+	MentionedParticipants []TriggerMentionedParticipant `json:"mentioned_participants"`
 }
 
 const (

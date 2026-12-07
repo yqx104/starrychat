@@ -36,16 +36,25 @@ type SubscriptionResult struct {
 	Channels  []Channel `json:"channels"`
 }
 
+type MentionedParticipant struct {
+	ParticipantID string `json:"participant_id"`
+	Kind          string `json:"kind"`
+	Name          string `json:"name"`
+}
+
 type Message struct {
 	Source
-	MessageID         string   `json:"message_id"`
-	MessageSeq        int64    `json:"message_seq"`
-	SenderID          string   `json:"sender_id"`
-	SenderKind        string   `json:"sender_kind"`
-	Content           string   `json:"content"`
-	MentionedAgentIDs []string `json:"mentioned_agent_ids"`
-	QuotedMessageID   *string  `json:"quoted_message_id"`
-	CreatedAt         int64    `json:"created_at"`
+	MessageID             string                 `json:"message_id"`
+	MessageSeq            int64                  `json:"message_seq"`
+	ConversationTitle     *string                `json:"conversation_title,omitempty"`
+	SenderID              string                 `json:"sender_id"`
+	SenderKind            string                 `json:"sender_kind"`
+	SenderName            string                 `json:"sender_name,omitempty"`
+	Content               string                 `json:"content"`
+	MentionedAgentIDs     []string               `json:"mentioned_agent_ids"`
+	MentionedParticipants []MentionedParticipant `json:"mentioned_participants,omitempty"`
+	QuotedMessageID       *string                `json:"quoted_message_id"`
+	CreatedAt             int64                  `json:"created_at"`
 }
 
 // Delivery is the envelope accepted by an Agent adapter, not a model execution result.

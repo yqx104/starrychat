@@ -178,9 +178,22 @@ func TestTriggerOutbox(t *testing.T) {
 				operations = append(operations, call.operation)
 			}
 			if call.operation == "message" {
-				want := model.TriggerMessage{Message: first, ChannelType: "im_group", SenderKind: model.Human}
+				want := model.TriggerMessage{
+					Message:           first,
+					ChannelType:       "im_group",
+					ConversationTitle: group.Title,
+					SenderKind:        model.Human,
+					SenderName:        f.human.Name,
+					MentionedParticipants: []model.TriggerMentionedParticipant{
+						{ParticipantID: f.alpha.ParticipantID, Kind: f.alpha.Kind, Name: f.alpha.Name},
+						{ParticipantID: f.beta.ParticipantID, Kind: f.beta.Kind, Name: f.beta.Name},
+					},
+				}
 				if call.message.MessageID == reply.MessageID {
-					want.Message, want.SenderKind = reply, model.Agent
+					want.Message, want.SenderKind, want.SenderName = reply, model.Agent, f.alpha.Name
+					want.MentionedParticipants = []model.TriggerMentionedParticipant{
+						{ParticipantID: f.beta.ParticipantID, Kind: f.beta.Kind, Name: f.beta.Name},
+					}
 				}
 				equalValue(t, call.message, want)
 			}

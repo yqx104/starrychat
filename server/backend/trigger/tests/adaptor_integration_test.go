@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -354,10 +355,26 @@ func TestAdaptorEndToEnd(t *testing.T) {
 	})
 	groupMessage := authJSON(t, imURL, "POST", "/conversations/"+groupID+"/messages", humanToken,
 		map[string]any{"content": "@both", "mentioned_agent_ids": []string{agentID, otherID}}, 201)["message"].(map[string]any)
+	var groupDelivery model.Delivery
 	eventually(t, "IM group @ delivery online and offline", func() bool {
 		pending, err := store.NextDelivery(t.Context(), otherID, groupChannelID)
-		return len(inbox()) == 5 && err == nil && pending.Message.MessageID == groupMessage["message_id"]
+		if len(inbox()) != 5 || err != nil || pending.Message.MessageID != groupMessage["message_id"] {
+			return false
+		}
+		groupDelivery = pending
+		return true
 	})
+	if groupDelivery.Message.ConversationTitle == nil || *groupDelivery.Message.ConversationTitle != "Team" {
+		t.Fatalf("unexpected group title snapshot: %+v", groupDelivery.Message.ConversationTitle)
+	}
+	if groupDelivery.Message.SenderName != "Human" {
+		t.Fatalf("unexpected sender_name snapshot: %q", groupDelivery.Message.SenderName)
+	}
+	if len(groupDelivery.Message.MentionedParticipants) != 2 ||
+		groupDelivery.Message.MentionedParticipants[0] != (model.MentionedParticipant{ParticipantID: agentID, Kind: "agent", Name: "Pi Agent"}) ||
+		groupDelivery.Message.MentionedParticipants[1] != (model.MentionedParticipant{ParticipantID: otherID, Kind: "agent", Name: "Second"}) {
+		t.Fatalf("unexpected mentioned_participants snapshot: %+v", groupDelivery.Message.MentionedParticipants)
+	}
 	authJSON(t, imURL, "POST", "/conversations/"+groupID+"/messages", humanToken, map[string]any{"content": "no mention"}, 201)
 	eventually(t, "group message without @ processed", func() bool {
 		count, err := instance.query("SELECT COUNT(*) FROM trigger_outbox", "adaptor_im")
@@ -379,20 +396,36 @@ func TestAdaptorEndToEnd(t *testing.T) {
 
 	// Extend the real IM -> Trigger -> Node chain through the repository's Pi RPC process.
 	// Only the model endpoint is local and deterministic; no personal credentials are used.
+	var modelRequestsMu sync.Mutex
+	var modelRequests []string
 	modelServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/chat/completions" {
 			http.NotFound(w, r)
 			return
+		}
+		if body, err := io.ReadAll(r.Body); err == nil {
+			modelRequestsMu.Lock()
+			modelRequests = append(modelRequests, string(body))
+			modelRequestsMu.Unlock()
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		fmt.Fprint(w, "data: {\"id\":\"local\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"local-model\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"cross-service verified\"},\"finish_reason\":null}]}\n\n")
 		fmt.Fprint(w, "data: {\"id\":\"local\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"local-model\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
 	}))
 	defer modelServer.Close()
+	authJSON(t, clientURL, "POST", "/providers", "", map[string]any{
+		"provider_id": "local-adaptor-test",
+		"base_url":    modelServer.URL + "/v1",
+		"api":         "openai-completions",
+		"api_key":     "local-test-only",
+		"models":      []string{"local-model"},
+	}, 201)
 	authJSON(t, clientURL, "PATCH", "/agents/"+agentID+"/runtime", "", map[string]any{
-		"config": map[string]string{"provider": "local-adaptor-test", "model": "local-model",
-			"base_url": modelServer.URL + "/v1", "api": "openai-completions", "api_key": "local-test-only",
-			"system_prompt": "You are a helpful assistant. Use the available tools to handle requests."},
+		"config": map[string]string{
+			"provider":      "local-adaptor-test",
+			"model":         "local-model",
+			"system_prompt": "You are a helpful assistant. Use the available tools to handle requests.",
+		},
 	}, 200)
 	mainSession := func() map[string]any {
 		return authJSON(t, clientURL, "GET", "/agents/"+agentID+"/main-session", "", nil, 200)
@@ -419,6 +452,22 @@ func TestAdaptorEndToEnd(t *testing.T) {
 		data, _ := json.Marshal(events)
 		return bytes.Contains(data, []byte("cross-service verified")) && !bytes.Contains(data, []byte("local-test-only"))
 	})
+	modelRequestsMu.Lock()
+	combinedModelPayload := strings.Join(modelRequests, "\n")
+	modelRequestsMu.Unlock()
+	for _, want := range []string{
+		"[IM 群聊消息]",
+		fmt.Sprintf("conversation_id: %s (Team)", groupID),
+		"(human, Human)",
+		fmt.Sprintf("%s (agent, Pi Agent), %s (agent, Second)", agentID, otherID),
+	} {
+		if !strings.Contains(combinedModelPayload, want) {
+			t.Fatalf("model request missing expected formatted prompt fragment %q", want)
+		}
+	}
+	if strings.Contains(combinedModelPayload, "adaptor_input_id") || strings.Contains(combinedModelPayload, "channel_id") {
+		t.Fatalf("model request leaked internal adaptor/trigger IDs")
+	}
 	authJSON(t, clientURL, "POST", "/agents/"+agentID+"/reauthenticate", "", map[string]string{"username": "agent", "password": password}, 200)
 	if mainSession()["session"].(map[string]any)["session_id"] != logicalSession {
 		t.Fatal("reauthentication replaced the main Pi session")

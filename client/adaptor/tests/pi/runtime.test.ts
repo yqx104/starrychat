@@ -25,9 +25,26 @@ async function until(condition: () => boolean, description = 'condition') {
   assert.fail(`Timeout: ${description}`);
 }
 function delivery(agentId: string, id: string, channel = 'direct'): Delivery {
-  return { agent_id: agentId, channel_id: channel, message: { message_id: id, channel_type: channel === 'direct' ? 'im_direct' : 'im_group',
-    conversation_id: channel, message_seq: 1, sender_id: 'human', sender_kind: 'human', content: id,
-    mentioned_agent_ids: [agentId], quoted_message_id: 'quoted-original', created_at: Date.now() } };
+  const isGroup = channel !== 'direct';
+  return {
+    agent_id: agentId,
+    channel_id: channel,
+    message: {
+      message_id: id,
+      channel_type: isGroup ? 'im_group' : 'im_direct',
+      conversation_id: channel,
+      conversation_title: isGroup ? 'Team' : null,
+      message_seq: 1,
+      sender_id: 'human',
+      sender_kind: 'human',
+      sender_name: 'Owner',
+      content: id,
+      mentioned_agent_ids: isGroup ? [agentId] : [],
+      mentioned_participants: isGroup ? [{ participant_id: agentId, kind: 'agent', name: `Agent ${agentId}` }] : [],
+      quoted_message_id: 'quoted-original',
+      created_at: Date.now(),
+    },
+  };
 }
 function setup(t: TestContext) {
   const directory = mkdtempSync(join(tmpdir(), 'adaptor-runtime-'));
@@ -86,9 +103,14 @@ test('sessions dispatch concurrently, preserve per-session order/provenance and 
   assert.equal(f.store.receive(first), false); f.dispatcher.wake('a');
   await until(() => f.inputs('a').every(input => input.state === 'accepted'));
   const prompts = f.prompts('a'); assert.equal(prompts.length, 2);
-  assert.deepEqual(prompts.map(command => JSON.parse(command.message.split('\n')[1]).message.content), ['a-one', 'a-two']);
-  const source = JSON.parse(prompts[1].message.split('\n')[1]);
-  assert.equal(source.channel_id, 'group'); assert.equal(source.message.sender_id, 'human'); assert.equal(source.message.quoted_message_id, 'quoted-original');
+  assert.deepEqual(prompts.map(command => command.message.split('\n---\n')[1]), ['a-one', 'a-two']);
+  const groupPrompt = prompts[1].message as string;
+  assert.match(groupPrompt, /^\[IM 群聊消息\]\n/);
+  assert.match(groupPrompt, /\nconversation_id: group \(Team\)\n/);
+  assert.match(groupPrompt, /\nsender: human \(human, Owner\)\n/);
+  assert.match(groupPrompt, /\nquoted_message_id: quoted-original\n/);
+  assert.match(groupPrompt, /\nmentioned_agent_ids: a \(agent, Agent a\)\n/);
+  assert.doesNotMatch(groupPrompt, /adaptor_input_id|channel_id/);
   assert.equal(f.inputs('a')[0].receipt_disposition, 'queued');
   assert.notEqual(prompts[0].pid, f.prompts('b')[0].pid);
   assert.notEqual(f.store.session('a')!.session_id, f.store.session('b')!.session_id);
