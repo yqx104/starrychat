@@ -40,7 +40,8 @@ func (s *Service) ListConversations(ctx context.Context, caller model.RequestCon
 }
 
 func (s *Service) CreateGroup(ctx context.Context, caller model.RequestContext, input model.CreateGroupInput) (model.Conversation, error) {
-	return write(ctx, s, func(q *repository.Queries) (model.Conversation, error) {
+	enqueued := false
+	conversation, err := write(ctx, s, func(q *repository.Queries) (model.Conversation, error) {
 		human, err := requireHuman(ctx, q, caller, false)
 		if err != nil {
 			return model.Conversation{}, err
@@ -69,13 +70,19 @@ func (s *Service) CreateGroup(ctx context.Context, caller model.RequestContext, 
 			if err := q.EnqueueTrigger(ctx, &conversation.ConversationID, model.TriggerSubscribe, subscription); err != nil {
 				return conversation, err
 			}
+			enqueued = true
 		}
 		return conversation, nil
 	})
+	if err == nil && enqueued {
+		s.notifyTrigger(1)
+	}
+	return conversation, err
 }
 
 func (s *Service) OpenDirect(ctx context.Context, caller model.RequestContext, input model.OpenDirectInput) (model.Conversation, error) {
-	return write(ctx, s, func(q *repository.Queries) (model.Conversation, error) {
+	created := false
+	conversation, err := write(ctx, s, func(q *repository.Queries) (model.Conversation, error) {
 		// The human row serializes lookup+creation across processes, including when no chat exists yet.
 		human, err := requireHuman(ctx, q, caller, true)
 		if err != nil {
@@ -116,8 +123,13 @@ func (s *Service) OpenDirect(ctx context.Context, caller model.RequestContext, i
 				}
 			}
 		}
+		created = true
 		return createDirect(ctx, q, human.ParticipantID, agent.ParticipantID, time.Now().UnixMilli())
 	})
+	if err == nil && created {
+		s.notifyTrigger(1)
+	}
+	return conversation, err
 }
 
 func createDirect(ctx context.Context, q *repository.Queries, humanID, agentID string, now int64) (model.Conversation, error) {
@@ -169,7 +181,7 @@ func (s *Service) RenameGroup(ctx context.Context, caller model.RequestContext, 
 }
 
 func (s *Service) DissolveGroup(ctx context.Context, caller model.RequestContext, id string) (model.Conversation, error) {
-	return write(ctx, s, func(q *repository.Queries) (model.Conversation, error) {
+	conversation, err := write(ctx, s, func(q *repository.Queries) (model.Conversation, error) {
 		conversation, err := accessibleConversation(ctx, q, caller, id, true)
 		if err != nil {
 			return conversation, err
@@ -186,4 +198,8 @@ func (s *Service) DissolveGroup(ctx context.Context, caller model.RequestContext
 		}
 		return conversation, q.EnqueueTrigger(ctx, &id, model.TriggerClear, triggerSource(conversation))
 	})
+	if err == nil {
+		s.notifyTrigger(1)
+	}
+	return conversation, err
 }

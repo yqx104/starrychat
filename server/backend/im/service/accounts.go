@@ -72,6 +72,9 @@ func (s *Service) register(ctx context.Context, caller model.RequestContext, inp
 		}
 		return result, nil
 	})
+	if err == nil && kind == model.Agent {
+		s.notifyTrigger(2)
+	}
 	return result, accountError(err)
 }
 

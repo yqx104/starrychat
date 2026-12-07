@@ -19,12 +19,17 @@ type TriggerClient interface {
 }
 
 type Service struct {
-	repository *repository.Repository
-	trigger    TriggerClient
+	repository  *repository.Repository
+	trigger     TriggerClient
+	triggerWake chan struct{}
 }
 
 func New(repository *repository.Repository, trigger TriggerClient) *Service {
-	return &Service{repository: repository, trigger: trigger}
+	return &Service{
+		repository:  repository,
+		trigger:     trigger,
+		triggerWake: make(chan struct{}, triggerWakeBuffer),
+	}
 }
 
 func transaction[T any](ctx context.Context, s *Service, options *sql.TxOptions, run func(*repository.Queries) (T, error)) (T, error) {

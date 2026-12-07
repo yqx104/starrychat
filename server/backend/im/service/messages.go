@@ -51,7 +51,7 @@ func (s *Service) ListMessages(ctx context.Context, caller model.RequestContext,
 }
 
 func (s *Service) SendMessage(ctx context.Context, caller model.RequestContext, input model.SendMessageInput) (model.Message, error) {
-	return write(ctx, s, func(q *repository.Queries) (model.Message, error) {
+	message, err := write(ctx, s, func(q *repository.Queries) (model.Message, error) {
 		conversation, err := accessibleConversation(ctx, q, caller, input.ConversationID, true)
 		if err != nil {
 			return model.Message{}, err
@@ -112,6 +112,10 @@ func (s *Service) SendMessage(ctx context.Context, caller model.RequestContext, 
 		}
 		return message, q.EnqueueTrigger(ctx, &conversation.ConversationID, model.TriggerSendMessage, event)
 	})
+	if err == nil {
+		s.notifyTrigger(1)
+	}
+	return message, err
 }
 
 func quotedMessage(ctx context.Context, q *repository.Queries, conversationID string, id *string) error {

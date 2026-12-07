@@ -142,7 +142,7 @@ python3 -c 'import getpass,json,sys; print("Human participant ID: ",end="",file=
 | 解散群聊，包括重复解散 | `DELETE /channels/{channel_type}/{conversation_id}` |
 | 发送消息 | `POST /messages`，复用 IM 的消息 ID、序号、正文、引用、@ 和时间；补齐 `im_direct/im_group` 及发送者类型 |
 
-这些操作在各自的业务事务内写入 `trigger_outbox`；写入失败则业务也回滚。Agent 登记事件的 `conversation_id` 为 NULL，彼此独立处理；会话事件必须关联会话，并在锁定会话后写入。HTTP 成功响应表示 IM 业务和待同步记录已持久化，不等待 Trigger 登记、入队或客户端 ACK。每个 IM 进程固定启动四个 `RunTriggerSync` worker，数量由 `cmd/main.go` 的 `triggerSyncWorkers` 常量指定，共用数据库连接池和 Trigger client。各 worker 逐条处理事件，空闲时每秒检查队列，只读取已提交事件；不同会话可并发，同一会话不固定绑定 worker，仍严格按事件 ID 顺序处理。失败后按 1、2、4、8、16、30 秒间隔重试，后续保持 30 秒。失败事件不会被跳过或丢弃，同一会话的后续操作等待它成功，其他会话和 Agent 登记仍可处理。
+这些操作在各自的业务事务内写入 `trigger_outbox`；写入失败则业务也回滚。Agent 登记事件的 `conversation_id` 为 NULL，彼此独立处理；会话事件必须关联会话，并在锁定会话后写入。HTTP 成功响应表示 IM 业务和待同步记录已持久化，不等待 Trigger 登记、入队或客户端 ACK。每个 IM 进程固定启动四个 `RunTriggerSync` worker，数量由 `cmd/main.go` 的 `triggerSyncWorkers` 常量指定，共用数据库连接池和 Trigger client。写入 `trigger_outbox` 的业务事务提交成功后通过带缓冲（容量为 4）的进程内唤醒通道立即唤醒空闲 worker，同时保留每秒定时轮询作为失败重试与异常兜底。各 worker 逐条处理事件，只读取已提交事件；不同会话可并发，同一会话不固定绑定 worker，仍严格按事件 ID 顺序处理。失败后按 1、2、4、8、16、30 秒间隔重试，后续保持 30 秒。失败事件不会被跳过或丢弃，同一会话的后续操作等待它成功，其他会话和 Agent 登记仍可处理。
 
 领取、HTTP 调用、删除或更新重试时间都在同一个消费事务内完成。`FOR UPDATE SKIP LOCKED` 防止 worker 并发领取同一事件，`NOT EXISTS` 条件禁止越过同一会话仍未完成的队首。成功确认后删除事件；进程退出、响应丢失或本地完成记录未提交时，重启后继续重试。消息始终使用原 `message_id`，由 Trigger 按 `(agent_id,message_id)` 去重；订阅和删除接口也支持重复调用。事件的 `attempts`、`next_attempt_at` 可用于排查积压，失败原因写服务日志。永久失败也保留重试，需要修复原因，不自动跳过。
 
@@ -170,4 +170,4 @@ IM_TEST_MYSQL=1 go test -race -count=1 ./server/backend/im/...
 
 `TestTriggerOutbox` 验证两个 Agent 创建入口的异步登记、载荷不含凭据、失败重试及连接池重开、登记失败不阻塞其他 Agent，以及全部会话事件与完整消息载荷、待同步写入失败时业务回滚、未提交事件隔离、不同会话独立推进、并发同步循环的顺序和重复操作不增加订阅。Trigger 模块的 `TestAdaptorEndToEnd` 从真实 IM 的建会话、成员变更和发消息接口验证到 Adaptor 收件、ACK 以及 IM 重启后的补发。
 
-`TestTriggerOutboxWorkers` 使用四个常驻 worker 和隔离 MySQL，验证四个会话同时投递、慢会话不阻塞其他会话、订阅/消息/退订/解散保序、无并发重复领取、重试等待期间不越过队首，以及全部 worker 取消后释放事务并在重启后恢复事件。Trigger 模块的 `TestIMTriggerSyncEndToEnd` 同样使用四个 worker 验证真实 HTTP 和 WS 链路。
+`TestTriggerOutboxWorkers` 使用四个常驻 worker 和隔离 MySQL，验证四个会话同时投递、慢会话不阻塞其他会话、订阅/消息/退订/解散保序、无并发重复领取、重试等待期间不越过队首、全部 worker 取消后释放事务并在重启后恢复事件，以及提交后即时唤醒、四会话并发立即派发和事务回滚不误触发投递。Trigger 模块的 `TestIMTriggerSyncEndToEnd` 同样使用四个 worker 验证真实 HTTP 和 WS 链路。

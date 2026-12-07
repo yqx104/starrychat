@@ -225,4 +225,115 @@ func TestTriggerOutboxWorkers(t *testing.T) {
 			equalValue(t, triggerConversationCalls(recovered, id), calls)
 		}
 	})
+	t.Run("immediate_wakeup_and_parallel_dispatch", func(t *testing.T) {
+		f := newIMFixture(t, instance)
+		caller := model.RequestContext{ParticipantID: f.human.ParticipantID}
+		groups := make([]string, 4)
+		for i := range groups {
+			groups[i] = f.group(t).ConversationID
+		}
+		delivered := make(chan string, 16)
+		started := make(chan triggerCall, 4)
+		release := make(chan struct{})
+		var hold atomic.Bool
+		client := &recordingTrigger{hook: func(ctx context.Context, call triggerCall) error {
+			if call.operation != "message" {
+				return nil
+			}
+			if hold.Load() {
+				select {
+				case started <- call:
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+				select {
+				case <-release:
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			}
+			select {
+			case delivered <- call.message.MessageID:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+			return nil
+		}}
+		s := service.New(f.store, client)
+		stop := startFourTriggerWorkers(t, s)
+		// Let all four workers finish their initial empty poll and park on select,
+		// leaving ~850ms before the 1s fallback ticker can fire.
+		time.Sleep(150 * time.Millisecond)
+
+		first, err := s.SendMessage(t.Context(), caller, model.SendMessageInput{ConversationID: groups[0], Content: "fast"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case got := <-delivered:
+			equalValue(t, got, first.MessageID)
+		case <-time.After(250 * time.Millisecond):
+			t.Fatal("single message was not dispatched immediately via wakeup signal")
+		}
+
+		hold.Store(true)
+		wantIDs := make(map[string]bool, 4)
+		for _, id := range groups {
+			msg, err := s.SendMessage(t.Context(), caller, model.SendMessageInput{ConversationID: id, Content: "parallel"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantIDs[msg.MessageID] = true
+		}
+		seenConvs := make(map[string]bool, 4)
+		deadline := time.NewTimer(250 * time.Millisecond)
+		defer deadline.Stop()
+		for range 4 {
+			select {
+			case call := <-started:
+				if seenConvs[call.source.ConversationID] {
+					t.Fatal("multiple workers entered the same conversation concurrently")
+				}
+				seenConvs[call.source.ConversationID] = true
+			case <-deadline.C:
+				t.Fatalf("only %d/4 conversations started immediately in parallel", len(seenConvs))
+			}
+		}
+		close(release)
+		for range 4 {
+			select {
+			case got := <-delivered:
+				if !wantIDs[got] {
+					t.Fatalf("unexpected delivered message %s", got)
+				}
+				delete(wantIDs, got)
+			case <-time.After(250 * time.Millisecond):
+				t.Fatal("parallel messages did not finish delivering")
+			}
+		}
+		waitForTrigger(t, "parallel messages drained from outbox", func() bool {
+			return f.count(t, "SELECT COUNT(*) FROM trigger_outbox") == 0
+		})
+
+		hold.Store(false)
+		beforeRollback := len(client.snapshot())
+		f.exec(t, "RENAME TABLE trigger_outbox TO unavailable_outbox")
+		if _, err := s.SendMessage(t.Context(), caller, model.SendMessageInput{ConversationID: groups[0], Content: "rollback"}); err == nil {
+			t.Fatal("SendMessage succeeded without trigger_outbox")
+		}
+		f.exec(t, "RENAME TABLE unavailable_outbox TO trigger_outbox")
+		equalValue(t, len(client.snapshot()), beforeRollback)
+
+		after, err := s.SendMessage(t.Context(), caller, model.SendMessageInput{ConversationID: groups[1], Content: "after rollback"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case got := <-delivered:
+			equalValue(t, got, after.MessageID)
+		case <-time.After(250 * time.Millisecond):
+			t.Fatal("message after rollback was not dispatched immediately")
+		}
+		stop()
+	})
 }

@@ -13,6 +13,21 @@ import (
 	"starrychat/backend/im/repository"
 )
 
+const triggerWakeBuffer = 4
+
+func (s *Service) notifyTrigger(count int) {
+	if s.triggerWake == nil {
+		return
+	}
+	for range count {
+		select {
+		case s.triggerWake <- struct{}{}:
+		default:
+			return
+		}
+	}
+}
+
 func triggerSource(conversation model.Conversation) model.TriggerSource {
 	return model.TriggerSource{ChannelType: "im_" + conversation.Kind, ConversationID: conversation.ConversationID}
 }
@@ -107,6 +122,7 @@ func (s *Service) RunTriggerSync(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
+		case <-s.triggerWake:
 		case <-poll.C:
 		}
 	}

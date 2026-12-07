@@ -41,7 +41,8 @@ func (s *Service) ListMembers(ctx context.Context, caller model.RequestContext, 
 }
 
 func (s *Service) AddMember(ctx context.Context, caller model.RequestContext, input model.AddMemberInput) (model.Participant, error) {
-	return write(ctx, s, func(q *repository.Queries) (model.Participant, error) {
+	enqueued := false
+	agent, err := write(ctx, s, func(q *repository.Queries) (model.Participant, error) {
 		conversation, err := editableGroup(ctx, q, caller, input.ConversationID)
 		if err != nil {
 			return model.Participant{}, err
@@ -64,9 +65,14 @@ func (s *Service) AddMember(ctx context.Context, caller model.RequestContext, in
 			}
 			input := model.TriggerSubscription{TriggerSource: triggerSource(conversation), AgentIDs: []string{agent.ParticipantID}}
 			err = q.EnqueueTrigger(ctx, &conversation.ConversationID, model.TriggerSubscribe, input)
+			enqueued = err == nil
 		}
 		return agent, err
 	})
+	if err == nil && enqueued {
+		s.notifyTrigger(1)
+	}
+	return agent, err
 }
 
 func (s *Service) RemoveMember(ctx context.Context, caller model.RequestContext, input model.RemoveMemberInput) error {
@@ -95,5 +101,8 @@ func (s *Service) RemoveMember(ctx context.Context, caller model.RequestContext,
 		event := model.TriggerUnsubscription{TriggerSource: triggerSource(conversation), AgentID: input.ParticipantID}
 		return struct{}{}, q.EnqueueTrigger(ctx, &input.ConversationID, model.TriggerUnsubscribe, event)
 	})
+	if err == nil {
+		s.notifyTrigger(1)
+	}
 	return err
 }
