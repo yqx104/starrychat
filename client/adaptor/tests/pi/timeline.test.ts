@@ -171,3 +171,19 @@ test('history stays readable when the first open in this process failed before t
   const history = sessions.readHistory(sessionId);
   assert.deepEqual(history.entries.map(entry => entry.type), ['user', 'thinking', 'text']);
 });
+
+test('history after evicted live events fills the gap without repeating blocks still held in memory', async t => {
+  const { sessions, sessionId, emit } = setup(t);
+  await sessions.reconcile('agent-1');
+
+  // Live view of persisted message h2: its thinking block gets evicted, its reply stays in memory.
+  emit({ type: 'thinking', blockId: '1:0', origin: 'assistant:1796549002000:0', phase: 'delta', detail: '历史思考' });
+  emit({ type: 'text', blockId: '1:1', origin: 'assistant:1796549002000:1', phase: 'delta', text: '历史回复' });
+  for (let i = 0; i < 299; i++) emit({ type: 'queue', pending: 0 });
+  const live = sessions.readEvents(sessionId, 0);
+  assert.equal(live.events[0].type, 'text');
+  assert.equal(live.has_history, true);
+
+  const history = sessions.readHistory(sessionId);
+  assert.deepEqual(history.entries.map(entry => entry.type), ['user', 'thinking']);
+});

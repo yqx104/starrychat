@@ -19,6 +19,8 @@ export interface SessionEvent {
   type: 'user' | 'thinking' | 'text' | 'tool' | 'queue' | 'activity' | 'error' | 'state';
   blockId?: string;
   callId?: string;
+  // Harness-specific identity of the persisted transcript item this event renders; equals HistoryEntry.origin.
+  origin?: string;
   text?: string;
   detail?: string;
   detailTruncated?: boolean;
@@ -37,6 +39,7 @@ export interface HistoryEntry {
   phase?: ActivityPhase | ToolPhase;
   tool?: string;
   callId?: string;
+  origin?: string;
   status?: 'done' | 'error';
   isError?: boolean;
   durationMs?: number;
@@ -54,7 +57,7 @@ export interface HistoryReadOptions {
   before?: string;
   limit?: number;
   beforeAt?: number;
-  excludeCallIds?: ReadonlySet<string>;
+  excludeOrigins?: ReadonlySet<string>;
 }
 export interface ProviderModelDefinition {
   id: string;

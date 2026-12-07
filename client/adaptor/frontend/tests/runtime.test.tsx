@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { RuntimePanel } from '../src/features/runtime/RuntimePanel';
@@ -161,6 +161,71 @@ describe('runtime session', () => {
       '/sessions/session-id/history?limit=40',
       '/sessions/session-id/history?limit=40&before=120',
     ]);
+  });
+
+  it('follows new live events at the bottom and offers a jump back after the reader scrolls up', async () => {
+    vi.useFakeTimers();
+    let reads = 0;
+    mockApi((path) => {
+      if (path.includes('/events?')) {
+        reads += 1;
+        return {
+          epoch: 'boot-1',
+          truncated: false,
+          has_history: false,
+          events: [
+            {
+              key: `live:${reads}`,
+              id: reads,
+              at: 1,
+              type: 'activity',
+              phase: 'turn_start',
+              status: 'done',
+              source: 'live',
+            },
+          ],
+        };
+      }
+    });
+    const view = render(<RuntimePanel agent={mia} messages={[]} />);
+    const box = view.container.querySelector('.execution-box') as HTMLDivElement;
+    let scrollTop = 0;
+    let scrollHeight = 1000;
+    Object.defineProperty(box, 'clientHeight', { configurable: true, get: () => 300 });
+    Object.defineProperty(box, 'scrollHeight', { configurable: true, get: () => scrollHeight });
+    Object.defineProperty(box, 'scrollTop', {
+      configurable: true,
+      get: () => scrollTop,
+      set: (value: number) => {
+        scrollTop = value;
+      },
+    });
+
+    await act(async () => {});
+    expect(scrollTop).toBe(1000);
+
+    // Reading earlier rows stops following; new events surface a jump button instead.
+    scrollTop = 200;
+    fireEvent.scroll(box);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    expect(scrollTop).toBe(200);
+    const jump = screen.getByRole('button', { name: '↓ 有新事件' });
+
+    await act(async () => {
+      jump.click();
+    });
+    expect(scrollTop).toBe(1000);
+    expect(screen.queryByRole('button', { name: '↓ 有新事件' })).toBeNull();
+
+    scrollHeight = 1200;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    expect(scrollTop).toBe(1200);
+    view.unmount();
+    vi.useRealTimers();
   });
 
   it('requires confirmation before resolving an input and sends the selected action', async () => {

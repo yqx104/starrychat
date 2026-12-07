@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, openSync, readSync, closeSync, readdirSync, read
 import { isAbsolute, join, resolve } from 'node:path';
 import type { HistoryEntry, HistoryPage, HistoryReadOptions } from '@starrychat/adaptor-contracts';
 import type { NativeRef } from '../model/types.ts';
-import { extractContentText, extractToolResult, formatToolArgs, truncateDetail } from './events.ts';
+import { extractContentText, extractToolResult, formatToolArgs, messageTimestamp, transcriptOrigin, truncateDetail } from './events.ts';
 
 const HISTORY_CHUNK_BYTES = 128 * 1024;
 const DEFAULT_HISTORY_LIMIT = 40;
@@ -107,6 +107,7 @@ function mapJsonlEntry(raw: unknown, lineOffset: number): HistoryEntry[] {
 
   const msg = entry.message as Record<string, unknown>;
   const at = parseEntryTimestamp(entry, msg);
+  const messageAt = messageTimestamp(msg);
   const role = msg.role;
 
   if (role === 'user') {
@@ -116,6 +117,7 @@ function mapJsonlEntry(raw: unknown, lineOffset: number): HistoryEntry[] {
       key: `hist:${idPart}:0`,
       at,
       type: 'user',
+      origin: messageAt === undefined ? undefined : transcriptOrigin.user(messageAt),
       status: 'done',
       detail,
       detailTruncated: truncated || undefined,
@@ -136,6 +138,7 @@ function mapJsonlEntry(raw: unknown, lineOffset: number): HistoryEntry[] {
             key: `hist:${idPart}:${i}`,
             at,
             type: 'thinking',
+            origin: messageAt === undefined ? undefined : transcriptOrigin.assistantBlock(messageAt, i),
             status: 'done',
             detail,
             detailTruncated: truncated || undefined,
@@ -151,6 +154,7 @@ function mapJsonlEntry(raw: unknown, lineOffset: number): HistoryEntry[] {
             phase: 'start',
             tool: block.name,
             callId,
+            origin: callId && transcriptOrigin.toolCall(callId),
             status: 'done',
             detail,
             detailTruncated: truncated || undefined,
@@ -162,6 +166,7 @@ function mapJsonlEntry(raw: unknown, lineOffset: number): HistoryEntry[] {
             key: `hist:${idPart}:${i}`,
             at,
             type: 'text',
+            origin: messageAt === undefined ? undefined : transcriptOrigin.assistantBlock(messageAt, i),
             status: 'done',
             text: detail,
             detailTruncated: truncated || undefined,
@@ -176,6 +181,7 @@ function mapJsonlEntry(raw: unknown, lineOffset: number): HistoryEntry[] {
         key: `hist:${idPart}:err`,
         at,
         type: 'error',
+        origin: messageAt === undefined ? undefined : transcriptOrigin.assistantError(messageAt),
         status: 'error',
         isError: true,
         text: msg.errorMessage.slice(0, 500),
@@ -202,6 +208,7 @@ function mapJsonlEntry(raw: unknown, lineOffset: number): HistoryEntry[] {
       phase: 'end',
       tool,
       callId,
+      origin: callId && transcriptOrigin.toolResult(callId),
       status: isError ? 'error' : 'done',
       isError,
       durationMs,
@@ -256,7 +263,7 @@ export function readHistoryPage(nativeRef: unknown, options: HistoryReadOptions 
 
   const limit = Math.min(Math.max(1, Math.floor(options.limit ?? DEFAULT_HISTORY_LIMIT)), MAX_HISTORY_LIMIT);
   const beforeAt = typeof options.beforeAt === 'number' && Number.isFinite(options.beforeAt) ? options.beforeAt : undefined;
-  const excludeCallIds = options.excludeCallIds;
+  const excludeOrigins = options.excludeOrigins;
 
   const groups: { lineStartOffset: number; entries: HistoryEntry[] }[] = [];
   let totalCount = 0;
@@ -327,8 +334,8 @@ export function readHistoryPage(nativeRef: unknown, options: HistoryReadOptions 
         if (beforeAt !== undefined) {
           mapped = mapped.filter(item => item.at < beforeAt);
         }
-        if (excludeCallIds && excludeCallIds.size > 0) {
-          mapped = mapped.filter(item => !item.callId || !excludeCallIds.has(item.callId));
+        if (excludeOrigins && excludeOrigins.size > 0) {
+          mapped = mapped.filter(item => !item.origin || !excludeOrigins.has(item.origin));
         }
         if (mapped.length === 0) continue;
 

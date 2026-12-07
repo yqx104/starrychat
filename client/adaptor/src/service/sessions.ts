@@ -270,12 +270,13 @@ export class Sessions {
       if (!timeline.historyWatermark) return { entries: [], next_before: null, has_more: false };
       return harness.readHistory(nativeRef, { before: timeline.historyWatermark, limit });
     }
+    // Persisted timestamps precede live receipt times, so the time cut alone repeats the seam; origins drop exact matches.
     const oldestLiveAt = timeline.entries[0].at;
-    const excludeCallIds = new Set<string>();
+    const excludeOrigins = new Set<string>();
     for (const item of timeline.entries) {
-      if (item.callId) excludeCallIds.add(item.callId);
+      if (item.origin) excludeOrigins.add(item.origin);
     }
-    return harness.readHistory(nativeRef, { limit, beforeAt: oldestLiveAt, excludeCallIds });
+    return harness.readHistory(nativeRef, { limit, beforeAt: oldestLiveAt, excludeOrigins });
   }
   private appendChunk(current: string, delta: string): { value: string; truncated: boolean } {
     if (current.length >= MAX_DETAIL_CHARS) return { value: current, truncated: true };
@@ -335,6 +336,7 @@ export class Sessions {
             id: ++this.sequence,
             at: Date.now(),
             type: event.type,
+            ...(event.origin ? { origin: event.origin } : {}),
             status: 'streaming',
             ...(isText ? { text: appended.value } : { detail: appended.value }),
             ...(appended.truncated || event.detailTruncated ? { detailTruncated: true } : {}),
@@ -364,6 +366,7 @@ export class Sessions {
           id: ++this.sequence,
           at: Date.now(),
           type: event.type,
+          ...(event.origin ? { origin: event.origin } : {}),
           status: 'done',
           ...(isText ? { text: trimmed } : { detail: trimmed }),
           ...(payload.length > MAX_DETAIL_CHARS || event.detailTruncated ? { detailTruncated: true } : {}),

@@ -129,6 +129,29 @@
   color: var(--text-muted);
 }
 
+.execution-viewport {
+  position: relative;
+}
+
+.execution-jump {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  padding: 4px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--bg-surface-elevated);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+}
+
+.execution-jump:hover {
+  border-color: var(--text-muted);
+}
+
 .execution-box {
   background: #09090c;
   min-height: 320px;

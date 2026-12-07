@@ -91,6 +91,20 @@ export function extractToolResult(
   return truncateDetail(String(result), limit);
 }
 
+// Identities shared by live events and persisted history entries, so the adaptor can de-duplicate across the seam.
+export const transcriptOrigin = {
+  user: (at: number) => `user:${at}`,
+  assistantBlock: (at: number, contentIndex: number) => `assistant:${at}:${contentIndex}`,
+  assistantError: (at: number) => `assistant:${at}:error`,
+  toolCall: (callId: string) => `tool-call:${callId}`,
+  toolResult: (callId: string) => `tool-result:${callId}`,
+};
+
+export function messageTimestamp(message: unknown): number | undefined {
+  const at = (message as { timestamp?: unknown } | null | undefined)?.timestamp;
+  return typeof at === 'number' && Number.isFinite(at) ? at : undefined;
+}
+
 function durationMsOf(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0
     ? Math.round(value)
@@ -100,16 +114,20 @@ function durationMsOf(value: unknown): number | undefined {
 // Deliberately expose display fields, never raw RPC responses, model headers, signatures, or extension payloads.
 export function createDisplayEventMapper(): (event: any) => SessionEvent | undefined {
   let messageSeq = 0;
+  // RPC strips the message snapshot from message_update, so remember the timestamp announced by message_start.
+  let messageAt: number | undefined;
 
   return (event: any): SessionEvent | undefined => {
     switch (event?.type) {
       case 'message_start': {
         messageSeq += 1;
+        messageAt = messageTimestamp(event.message);
         if (event.message?.role === 'user') {
           const { detail, truncated } = extractContentText(event.message.content);
           if (detail !== undefined) {
             return {
               type: 'user',
+              origin: messageAt === undefined ? undefined : transcriptOrigin.user(messageAt),
               detail,
               detailTruncated: truncated || undefined,
             };
@@ -122,34 +140,37 @@ export function createDisplayEventMapper(): (event: any) => SessionEvent | undef
         if (!am || typeof am !== 'object') return undefined;
         const contentIndex = typeof am.contentIndex === 'number' ? am.contentIndex : 0;
         const blockId = `${messageSeq}:${contentIndex}`;
+        const origin = messageAt === undefined ? undefined : transcriptOrigin.assistantBlock(messageAt, contentIndex);
         switch (am.type) {
           case 'thinking_start':
-            return { type: 'thinking', blockId, phase: 'start', detail: '' };
+            return { type: 'thinking', blockId, origin, phase: 'start', detail: '' };
           case 'thinking_delta':
             return typeof am.delta === 'string' && am.delta.length > 0
-              ? { type: 'thinking', blockId, phase: 'delta', detail: am.delta }
+              ? { type: 'thinking', blockId, origin, phase: 'delta', detail: am.delta }
               : undefined;
           case 'thinking_end': {
             const { detail, truncated } = truncateDetail(am.content);
             return {
               type: 'thinking',
               blockId,
+              origin,
               phase: 'end',
               detail,
               detailTruncated: truncated || undefined,
             };
           }
           case 'text_start':
-            return { type: 'text', blockId, phase: 'start', text: '' };
+            return { type: 'text', blockId, origin, phase: 'start', text: '' };
           case 'text_delta':
             return typeof am.delta === 'string' && am.delta.length > 0
-              ? { type: 'text', blockId, phase: 'delta', text: am.delta }
+              ? { type: 'text', blockId, origin, phase: 'delta', text: am.delta }
               : undefined;
           case 'text_end': {
             const { detail, truncated } = truncateDetail(am.content);
             return {
               type: 'text',
               blockId,
+              origin,
               phase: 'end',
               text: detail,
               detailTruncated: truncated || undefined,
@@ -162,8 +183,10 @@ export function createDisplayEventMapper(): (event: any) => SessionEvent | undef
       case 'message_end': {
         if (event.message?.role === 'assistant' && event.message.errorMessage) {
           const { detail, truncated } = truncateDetail(event.message.errorMessage);
+          const at = messageTimestamp(event.message);
           return {
             type: 'error',
+            origin: at === undefined ? undefined : transcriptOrigin.assistantError(at),
             text: shortText(event.message.errorMessage),
             detail,
             detailTruncated: truncated || undefined,
@@ -179,6 +202,7 @@ export function createDisplayEventMapper(): (event: any) => SessionEvent | undef
           phase: 'start',
           tool: shortText(event.toolName, 256),
           callId,
+          origin: callId && transcriptOrigin.toolCall(callId),
           detail,
           detailTruncated: truncated || undefined,
         };
@@ -194,6 +218,7 @@ export function createDisplayEventMapper(): (event: any) => SessionEvent | undef
           phase: 'end',
           tool: shortText(event.toolName, 256),
           callId,
+          origin: callId && transcriptOrigin.toolResult(callId),
           isError,
           durationMs: durationMsOf(event.durationMs),
           text: isError ? '工具执行失败' : undefined,

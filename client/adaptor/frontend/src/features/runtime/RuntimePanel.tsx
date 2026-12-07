@@ -1,8 +1,15 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Agent, ExecutionEvent, InboxItem } from '../../api/types';
 import { Modal } from '../../components/Modal';
 import { HarnessConfigDialog } from '../harness/HarnessConfigDialog';
 import { executionEventKey, useRuntime } from './useRuntime';
+
+// Within this distance of the bottom the timeline keeps following new events.
+const FOLLOW_THRESHOLD_PX = 40;
+
+function distanceToBottom(box: HTMLElement): number {
+  return box.scrollHeight - box.scrollTop - box.clientHeight;
+}
 
 const sessionLabels: Record<string, string> = {
   unconfigured: '待配置',
@@ -129,35 +136,70 @@ export function RuntimePanel({
   const boxRef = useRef<HTMLDivElement>(null);
   const prevHistoryCountRef = useRef(0);
   const prevScrollHeightRef = useRef(0);
+  const followRef = useRef(true);
+  const prevLiveVersionRef = useRef('');
+  const [hasUnseen, setHasUnseen] = useState(false);
+
+  // Changes whenever live rows are added or a streaming row is updated (the server bumps its id).
+  const liveVersion = useMemo(() => {
+    let maxId = 0;
+    for (const event of events) if (event.id !== undefined && event.id > maxId) maxId = event.id;
+    return `${events.length - historyCount}:${maxId}`;
+  }, [events, historyCount]);
 
   useEffect(() => {
     setExpandedKeys(new Set());
+    setHasUnseen(false);
     prevHistoryCountRef.current = 0;
     prevScrollHeightRef.current = 0;
+    prevLiveVersionRef.current = '';
+    followRef.current = true;
   }, [agent.agent_id]);
 
-  // Preserve viewport anchor when older history entries are prepended at the top.
+  // Follow the newest events while the reader sits at the bottom; otherwise keep their viewport anchored.
   useLayoutEffect(() => {
     const box = boxRef.current;
     const prevCount = prevHistoryCountRef.current;
     prevHistoryCountRef.current = historyCount;
+    const liveChanged = prevLiveVersionRef.current !== liveVersion;
+    prevLiveVersionRef.current = liveVersion;
     if (!box) return;
-    if (prevCount > 0 && historyCount > prevCount && prevScrollHeightRef.current > 0) {
-      const delta = box.scrollHeight - prevScrollHeightRef.current;
-      if (delta > 0) box.scrollTop += delta;
+    if (followRef.current) {
+      box.scrollTop = box.scrollHeight;
+    } else {
+      if (historyCount > prevCount && prevScrollHeightRef.current > 0) {
+        const delta = box.scrollHeight - prevScrollHeightRef.current;
+        if (delta > 0) box.scrollTop += delta;
+      }
+      if (liveChanged) setHasUnseen(true);
     }
     prevScrollHeightRef.current = box.scrollHeight;
-  }, [historyCount]);
+  }, [historyCount, liveVersion]);
+
+  // Expanding or collapsing a row moves the bottom without a scroll event.
+  useLayoutEffect(() => {
+    const box = boxRef.current;
+    if (box) followRef.current = distanceToBottom(box) <= FOLLOW_THRESHOLD_PX;
+  }, [expandedKeys]);
 
   function triggerLoadOlder() {
     if (boxRef.current) prevScrollHeightRef.current = boxRef.current.scrollHeight;
     loadOlderHistory();
   }
 
+  function jumpToLatest() {
+    followRef.current = true;
+    setHasUnseen(false);
+    const box = boxRef.current;
+    if (box) box.scrollTop = box.scrollHeight;
+  }
+
   function handleExecutionScroll() {
     const box = boxRef.current;
-    if (!box || !hasMoreHistory || loadingHistory) return;
-    if (box.scrollTop < 48) {
+    if (!box) return;
+    followRef.current = distanceToBottom(box) <= FOLLOW_THRESHOLD_PX;
+    if (followRef.current) setHasUnseen(false);
+    if (!followRef.current && hasMoreHistory && !loadingHistory && box.scrollTop < 48) {
       triggerLoadOlder();
     }
   }
@@ -292,98 +334,105 @@ export function RuntimePanel({
             )}
           </div>
 
-          <div
-            ref={boxRef}
-            className="execution-box"
-            aria-live="polite"
-            onScroll={handleExecutionScroll}
-          >
-            {(loadingHistory || hasMoreHistory || (historyLoadedOnce && events.length > 0)) && (
-              <div className="history-loader">
-                {loadingHistory ? (
-                  <span className="history-loader-note">正在加载更早历史…</span>
-                ) : hasMoreHistory ? (
-                  <button
-                    type="button"
-                    className="history-loader-button"
-                    onClick={triggerLoadOlder}
-                  >
-                    加载更早历史
-                  </button>
-                ) : (
-                  <span className="history-loader-note">已显示全部历史</span>
-                )}
-              </div>
-            )}
+          <div className="execution-viewport">
+            <div
+              ref={boxRef}
+              className="execution-box"
+              aria-live="polite"
+              onScroll={handleExecutionScroll}
+            >
+              {(loadingHistory || hasMoreHistory || (historyLoadedOnce && events.length > 0)) && (
+                <div className="history-loader">
+                  {loadingHistory ? (
+                    <span className="history-loader-note">正在加载更早历史…</span>
+                  ) : hasMoreHistory ? (
+                    <button
+                      type="button"
+                      className="history-loader-button"
+                      onClick={triggerLoadOlder}
+                    >
+                      加载更早历史
+                    </button>
+                  ) : (
+                    <span className="history-loader-note">已显示全部历史</span>
+                  )}
+                </div>
+              )}
 
-            {events.length === 0 ? (
-              <div className="empty-state">
-                {loadingHistory ? '正在加载会话历史…' : '暂无执行记录'}
-              </div>
-            ) : (
-              events.map((event, index) => {
-                const key = executionEventKey(event, index);
-                const detail = eventDetail(event);
-                const expandable = detail !== undefined;
-                const expanded = expandable && expandedKeys.has(key);
-                const badge = eventBadge(event);
-                const inlineNote =
-                  !expandable && event.type !== 'text' && event.text ? event.text : undefined;
-                const rowTone =
-                  event.type === 'error' || event.isError
-                    ? 'error'
-                    : event.type === 'thinking'
-                      ? 'thinking'
-                      : event.type === 'user'
-                        ? 'user'
-                        : event.type === 'text'
-                          ? 'reply'
-                          : event.type;
+              {events.length === 0 ? (
+                <div className="empty-state">
+                  {loadingHistory ? '正在加载会话历史…' : '暂无执行记录'}
+                </div>
+              ) : (
+                events.map((event, index) => {
+                  const key = executionEventKey(event, index);
+                  const detail = eventDetail(event);
+                  const expandable = detail !== undefined;
+                  const expanded = expandable && expandedKeys.has(key);
+                  const badge = eventBadge(event);
+                  const inlineNote =
+                    !expandable && event.type !== 'text' && event.text ? event.text : undefined;
+                  const rowTone =
+                    event.type === 'error' || event.isError
+                      ? 'error'
+                      : event.type === 'thinking'
+                        ? 'thinking'
+                        : event.type === 'user'
+                          ? 'user'
+                          : event.type === 'text'
+                            ? 'reply'
+                            : event.type;
 
-                const rowContent = (
-                  <>
-                    <time>{formatTime(event.at)}</time>
-                    <span className="event-label">{eventTitle(event)}</span>
-                    {badge && <span className={`event-badge ${badge.tone}`}>{badge.text}</span>}
-                    {inlineNote && <span className="event-detail">{inlineNote}</span>}
-                    {expandable && (
-                      <span
-                        className={`event-chevron${expanded ? ' expanded' : ''}`}
-                        aria-hidden="true"
-                      >
-                        ▸
-                      </span>
-                    )}
-                  </>
-                );
+                  const rowContent = (
+                    <>
+                      <time>{formatTime(event.at)}</time>
+                      <span className="event-label">{eventTitle(event)}</span>
+                      {badge && <span className={`event-badge ${badge.tone}`}>{badge.text}</span>}
+                      {inlineNote && <span className="event-detail">{inlineNote}</span>}
+                      {expandable && (
+                        <span
+                          className={`event-chevron${expanded ? ' expanded' : ''}`}
+                          aria-hidden="true"
+                        >
+                          ▸
+                        </span>
+                      )}
+                    </>
+                  );
 
-                return (
-                  <div key={key} className={`execution-item ${rowTone}`}>
-                    {expandable ? (
-                      <button
-                        type="button"
-                        className="execution-event execution-row-toggle"
-                        aria-expanded={expanded}
-                        onClick={() => toggleExpanded(key)}
-                      >
-                        {rowContent}
-                      </button>
-                    ) : (
-                      <div className="execution-event">{rowContent}</div>
-                    )}
-                    {expanded && detail !== undefined && (
-                      <div className="execution-detail-panel">
-                        <pre>{detail}</pre>
-                        {event.detailTruncated && (
-                          <div className="execution-detail-truncated">
-                            内容过长已截断，完整记录请查看会话历史文件。
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                );
-              })
+                  return (
+                    <div key={key} className={`execution-item ${rowTone}`}>
+                      {expandable ? (
+                        <button
+                          type="button"
+                          className="execution-event execution-row-toggle"
+                          aria-expanded={expanded}
+                          onClick={() => toggleExpanded(key)}
+                        >
+                          {rowContent}
+                        </button>
+                      ) : (
+                        <div className="execution-event">{rowContent}</div>
+                      )}
+                      {expanded && detail !== undefined && (
+                        <div className="execution-detail-panel">
+                          <pre>{detail}</pre>
+                          {event.detailTruncated && (
+                            <div className="execution-detail-truncated">
+                              内容过长已截断，完整记录请查看会话历史文件。
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+            {hasUnseen && (
+              <button type="button" className="execution-jump" onClick={jumpToLatest}>
+                ↓ 有新事件
+              </button>
             )}
           </div>
         </div>
