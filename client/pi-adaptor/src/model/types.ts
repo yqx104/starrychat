@@ -12,7 +12,7 @@ export interface PiSessionOptions {
   cliPath: string; cwd: string; sessionDir: string; agentDir: string; settings: PiSettings;
   providers?: ProviderCredentialRecord[];
   systemPrompt: string | null; secrets: SecretStore;
-  nativeRef: NativeRef; allowCreate: boolean;
+  nativeRef: NativeRef;
   env?: Record<string, string>;
   binDirs?: string[];
 }

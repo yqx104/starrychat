@@ -48,7 +48,7 @@ adaptor 只管理 `<agent_root>/<agent_id>/` 和其中的 `workspace/`。`prepar
 使用顺序是：创建对象，保存 `nativeRef`，订阅 `onEvent()`，调用 `open()`；之后调用 `sendInput({id,text})`、`getState()`、`abort()`，最后 `close()`。一个对象只能打开一次；关闭后若需恢复，按同一 `nativeRef` 创建新对象。原生引用中的会话文件必须位于 `sessions/<session_id>/`，否则拒绝启动并提示按迁移流程处理；`describeSession()` 只把会话文件路径提供给页面展示。
 
 - `open()` 校验模型、思考强度和必填提示词，为本实例启动 loopback 凭据服务，再通过独立的 fd 3 管道传递启动快照和凭据服务连接。认证来自 adaptor 的 `SecretStore`，不读取旧配置文件、宿主机密钥、云认证链或工作目录模型设置。缺少配置时抛出 `ConfigurationError`；检查失败会关闭进程并清理派生文件。
-- `open()` 核对稳定的原生 session ID：优先使用确切的会话文件，没有保存路径时在会话目录中按 ID 查找。文件确实存在后才返回持久的恢复路径。模型选择以当前私有配置为准，不从旧历史恢复。
+- `open()` 核对稳定的原生 session ID：优先使用确切的会话文件，没有保存路径时在会话目录中按 ID 查找。文件确实存在后才返回持久的恢复路径。已保存路径的文件缺失时拒绝启动；从未保存路径且按 ID 找不到文件，说明 Pi 尚未写入对话，按同一 ID 继续打开。模型选择以当前私有配置为准，不从旧历史恢复。
 - `sendInput()` 发送原生 `prompt` 命令并设置 `streamingBehavior: 'steer'`，返回输入 ID 和 `started`／`queued`／`handled` 回执。已知的压缩拒绝可以重试，缺少模型或认证的拒绝需修改配置，其他错误保守地按结果未知处理。
 - `onEvent()` 只发出可展示的文本、工具名称与阶段、队列数量、活动和错误，不暴露原始 response、模型 headers 或工具参数。`agent_start`／`agent_settled`／`compaction_*`／`auto_retry_*` 分别映射为公共阶段 `turn_start`／`turn_end`／`compaction_*`／`retry_*`。迟到的原生 response 不参与输入状态更新。
 - `getState()` 验证身份并返回精简状态；打开后每 10 秒自动检查一次，同一实例最多一个在途检查，关闭后不再发布结果。探活失败会转为公共的 `fatal` 错误事件，adaptor 无需理解 Pi 的阶段名称。

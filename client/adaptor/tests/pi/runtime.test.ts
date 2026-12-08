@@ -216,17 +216,21 @@ test('transient rejection backs off at the head; explicit rejection pauses witho
   assert.equal(f.prompts('a').length, 5);
 });
 
-test('accepting an unknown send does not allow creating empty history on restart', async t => {
+test('an unknown first send that never reached Pi history reopens the same session without replay', async t => {
   const f = setup(t); f.add('a'); f.store.receive(delivery('a', 'CRASH'));
   await f.sessions.reconcile('a'); f.dispatcher.start();
   await until(() => f.sessions.view('a').status === 'error' && f.inputs('a')[0].state === 'accepted');
+  const uncertain = f.inputs('a')[0]; const original = f.store.session('a')!;
   assert.equal(f.store.hasHistory('a'), true);
   f.store.enable('a', false); await f.sessions.reconcile('a');
   f.store.enable('a', true); await f.sessions.reconcile('a');
-  assert.equal(f.sessions.view('a').status, 'error');
-  assert.match(f.sessions.view('a').last_error!, /会话文件缺失.*不能创建空上下文/);
-  assert.equal(f.inputs('a')[0].state, 'accepted');
+  assert.equal(f.sessions.view('a').status, 'idle');
+  assert.equal(f.store.session('a')!.native_ref_json, original.native_ref_json);
+  assert.deepEqual(f.inputs('a')[0], uncertain);
   assert.equal(f.prompts('a').length, 1);
+  f.store.receive(delivery('a', 'later')); f.dispatcher.wake('a');
+  await until(() => f.inputs('a')[0].state === 'accepted');
+  assert.equal(f.prompts('a').length, 2);
 });
 
 test('handled input without model history does not prevent reopening the same empty session', async t => {

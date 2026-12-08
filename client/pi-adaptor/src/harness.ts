@@ -55,7 +55,7 @@ export function createPiHarness(options?: unknown, relativeTo = process.cwd()): 
       return new PiSession({ cliPath: executable, cwd: config.cwd, sessionDir: piSessionDir(config, config.sessionId),
         settings: piSettings(config.settings), providers: config.providers, agentDir: piDirectories(config).pi_config_dir,
         systemPrompt: config.systemPrompt, secrets: config.secrets,
-        nativeRef: ref, allowCreate: config.allowCreate, env: config.env, binDirs: config.binDirs });
+        nativeRef: ref, env: config.env, binDirs: config.binDirs });
     },
     describeSession(nativeRef) {
       try { return { history: parseNativeRef(nativeRef)?.session_file ?? null }; }

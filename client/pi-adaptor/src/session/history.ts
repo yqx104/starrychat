@@ -28,7 +28,7 @@ function header(path: string): { type: string; id: string } {
   } finally { closeSync(fd); }
 }
 
-export function locateSessionFile(ref: NativeRef, sessionDir: string, allowCreate: boolean): string | null {
+export function locateSessionFile(ref: NativeRef, sessionDir: string): string | null {
   mkdirSync(sessionDir, { recursive: true, mode: 0o700 });
   if (ref.session_file) {
     if (!existsSync(ref.session_file)) throw new Error('原 Pi 会话文件缺失；请恢复文件，不能创建空上下文');
@@ -41,9 +41,9 @@ export function locateSessionFile(ref: NativeRef, sessionDir: string, allowCreat
     return value.type === 'session' && value.id === ref.session_id;
   });
   if (matches.length > 1) throw new Error('找到多个同 ID 的 Pi 会话文件，请先核对');
-  if (matches.length === 1) return join(sessionDir, matches[0]);
-  if (!allowCreate) throw new Error('已有输入可能被处理，但 Pi 会话文件缺失；请恢复文件，不能创建空上下文');
-  return ref.session_file;
+  // No saved path means the file was never observed. Without a file of this ID Pi has persisted
+  // no conversation, so reopening the same ID cannot drop history.
+  return matches.length === 1 ? join(sessionDir, matches[0]) : null;
 }
 
 export function validateSessionFile(ref: NativeRef, sessionFile: string | undefined): string | null {

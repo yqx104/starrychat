@@ -28,7 +28,7 @@ function fixture(t: TestContext, settings = {}): PiSessionOptions {
   return { cliPath, cwd, sessionDir: join(cwd, 'sessions'), agentDir: join(cwd, 'config'),
     settings: { settings: { defaultProvider: 'fixture', defaultModel: 'fixture' }, models: {} },
     systemPrompt: 'fixture prompt', secrets,
-    nativeRef: { session_id: randomUUID(), session_file: null }, allowCreate: true };
+    nativeRef: { session_id: randomUUID(), session_file: null } };
 }
 function commands(config: PiSessionOptions): any[] { return readFileSync(join(config.cwd, 'commands.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line)); }
 
@@ -73,12 +73,12 @@ test('Pi RPC transport starts, steers, maps safe events and restores the exact p
   assert(events.some(event => event.type === 'activity' && event.phase === 'turn_start'), 'native events map to shared phases');
   assert(!JSON.stringify(events).includes('must-not-be-exposed'));
   await session.abort(); await session.close();
-  const restored = create({ ...config, allowCreate: false, nativeRef: state.nativeRef });
+  const restored = create({ ...config, nativeRef: state.nativeRef });
   t.after(() => restored.close());
   assert.equal((await restored.open()).nativeRef.session_id, config.nativeRef.session_id);
   // File created before the SQLite path update is found by exact native identity.
   await restored.close();
-  const found = create({ ...config, allowCreate: false }); t.after(() => found.close());
+  const found = create(config); t.after(() => found.close());
   assert.equal((await found.open()).nativeRef.session_file, state.nativeRef.session_file);
 });
 
@@ -127,12 +127,13 @@ test('agent_end does not imply settled, even while the raw streaming flag is fal
   assert.equal((await session.getState()).status, 'idle');
 });
 
-test('missing history and a mismatched native identity never silently create a new session', async t => {
+test('a missing saved history file and a mismatched native identity never silently create a new session', async t => {
   const config = fixture(t);
   const missing = create({ ...config, nativeRef: { ...config.nativeRef, session_file: join(config.cwd, 'missing.jsonl') } });
   await assert.rejects(missing.open(), /文件缺失/);
-  const unknown = create({ ...config, allowCreate: false });
-  await assert.rejects(unknown.open(), /会话文件缺失.*不能创建空上下文/);
+  // A session ID whose file was never written has no history to lose and reopens unchanged.
+  const unwritten = create(config);
+  assert.deepEqual((await unwritten.open()).nativeRef, config.nativeRef);
   const wrong = create(fixture(t, { wrongIdentity: true })); t.after(() => wrong.close());
   await assert.rejects(wrong.open(), /身份发生变化/);
 });

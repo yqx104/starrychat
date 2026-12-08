@@ -39,8 +39,7 @@ export class PiSession implements Session {
   private emit(event: SessionEvent) { if (!this.closed) for (const listener of this.listeners) listener(event); }
 
   private locate() {
-    const { sessionDir, allowCreate } = this.config;
-    this.ref.session_file = locateSessionFile(this.ref, sessionDir, allowCreate);
+    this.ref.session_file = locateSessionFile(this.ref, this.config.sessionDir);
   }
 
   async open(): Promise<PiSessionState> {
