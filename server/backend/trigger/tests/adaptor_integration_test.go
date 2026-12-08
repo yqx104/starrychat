@@ -456,10 +456,10 @@ func TestAdaptorEndToEnd(t *testing.T) {
 	combinedModelPayload := strings.Join(modelRequests, "\n")
 	modelRequestsMu.Unlock()
 	for _, want := range []string{
-		"[IM 群聊消息]",
-		fmt.Sprintf("conversation_id: %s (Team)", groupID),
-		"(human, Human)",
-		fmt.Sprintf("%s (agent, Pi Agent), %s (agent, Second)", agentID, otherID),
+		"[IM 消息]",
+		fmt.Sprintf(`\"conversation\":{\"conversation_id\":\"%s\",\"kind\":\"group\",\"title\":\"Team\"}`, groupID),
+		`\"kind\":\"human\",\"name\":\"Human\"`,
+		fmt.Sprintf(`\"mentioned\":[{\"participant_id\":\"%s\",\"kind\":\"agent\",\"name\":\"Pi Agent\"},{\"participant_id\":\"%s\",\"kind\":\"agent\",\"name\":\"Second\"}]`, agentID, otherID),
 	} {
 		if !strings.Contains(combinedModelPayload, want) {
 			t.Fatalf("model request missing expected formatted prompt fragment %q", want)

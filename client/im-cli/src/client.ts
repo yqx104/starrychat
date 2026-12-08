@@ -274,12 +274,34 @@ export async function sendMessage(endpoint: EndpointConfig, params: SendMessageP
     body,
     true,
   );
+  const mentionedIds = data.message.mentioned_agent_ids ?? [];
+  const participants = new Map<string, ParticipantView>();
+  if (mentionedIds.length > 0) {
+    try {
+      const participantsData = await requestJson<{ participants: RawParticipant[] }>(
+        endpoint,
+        'GET',
+        '/participants',
+      );
+      for (const item of participantsData.participants ?? []) {
+        participants.set(item.participant_id, {
+          participant_id: item.participant_id,
+          kind: item.kind,
+          name: item.name,
+        });
+      }
+    } catch {
+      // Message has already been sent; never fail the command if participant lookup fails.
+    }
+  }
   return {
     conversation_id: data.message.conversation_id,
     message_id: data.message.message_id,
     message_seq: data.message.message_seq,
     quoted_message_id: data.message.quoted_message_id,
-    mentioned: data.message.mentioned_agent_ids ?? [],
+    mentioned: mentionedIds.map(id =>
+      participants.get(id) ?? { participant_id: id, kind: 'agent', name: '' },
+    ),
     time: formatTimestamp(data.message.created_at),
   };
 }

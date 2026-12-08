@@ -33,8 +33,8 @@ const COMMAND_HELP: Record<string, string> = {
 选项:
   --conversation <id>  会话 UUIDv7（必填）
   --limit <1-50>       返回条数，默认 20，最大 50
-  --before-seq <N>     查询序号小于 N 的更早消息（正整数，与 --after-seq 互斥）
-  --after-seq <N>      查询序号大于 N 的更新消息（非负整数，0 表示从头读）`,
+  --before-seq <N>     查询 message_seq 小于 N 的更早消息（正整数，与 --after-seq 互斥）
+  --after-seq <N>      查询 message_seq 大于 N 的更新消息（非负整数，0 表示从头读）`,
   'send-message': `用法: im send-message --conversation <conversation_id> (--text <text> | --stdin) [--quote <message_id>] [--mention <participant_id>...]
 
 选项:

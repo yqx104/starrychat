@@ -15,13 +15,13 @@ function rowFor(message: Message): InboxRow {
   };
 }
 
-test('formatInput renders group message with title, sender name, quote, and mentioned participant details', () => {
+test('formatInput renders group message metadata as unified JSON header and keeps raw content below separator', () => {
   const createdAt = Date.parse('2026-12-07T08:40:00.000Z');
   const prompt = formatInput(rowFor({
     message_id: '019c4444-4444-7444-8444-444444444444',
     channel_type: 'im_group',
     conversation_id: '019c3333-3333-7333-8333-333333333333',
-    conversation_title: '后端排查群',
+    conversation_title: '后端排查群 (v2)',
     message_seq: 42,
     sender_id: '019c5555-5555-7555-8555-555555555555',
     sender_kind: 'human',
@@ -40,22 +40,32 @@ test('formatInput renders group message with title, sender name, quote, and ment
   }));
 
   const lines = prompt.split('\n');
-  assert.equal(lines[0], '[IM 群聊消息]');
-  assert.equal(lines[1], 'conversation_id: 019c3333-3333-7333-8333-333333333333 (后端排查群)');
-  assert.equal(lines[2], 'message_id: 019c4444-4444-7444-8444-444444444444 (seq: 42)');
-  assert.equal(lines[3], 'sender: 019c5555-5555-7555-8555-555555555555 (human, yqx)');
-  assert.equal(lines[4], 'quoted_message_id: 019c6666-6666-7666-8666-666666666666');
-  assert.equal(
-    lines[5],
-    'mentioned: 019c1111-1111-7111-8111-111111111111 (agent, 小助手), 019c7777-7777-7777-8777-777777777777 (agent, 代码审查员)',
-  );
-  assert.match(lines[6], /^time: \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/);
-  assert.equal(lines[7], '---');
-  assert.equal(lines[8], '@小助手 @代码审查员 帮我查一下接口为什么报错');
+  assert.equal(lines[0], '[IM 消息]');
+  const meta = JSON.parse(lines[1]);
+  assert.deepEqual(meta.conversation, {
+    conversation_id: '019c3333-3333-7333-8333-333333333333',
+    kind: 'group',
+    title: '后端排查群 (v2)',
+  });
+  assert.equal(meta.message_id, '019c4444-4444-7444-8444-444444444444');
+  assert.equal(meta.message_seq, 42);
+  assert.deepEqual(meta.sender, {
+    participant_id: '019c5555-5555-7555-8555-555555555555',
+    kind: 'human',
+    name: 'yqx',
+  });
+  assert.deepEqual(meta.mentioned, [
+    { participant_id: '019c1111-1111-7111-8111-111111111111', kind: 'agent', name: '小助手' },
+    { participant_id: '019c7777-7777-7777-8777-777777777777', kind: 'agent', name: '代码审查员' },
+  ]);
+  assert.equal(meta.quoted_message_id, '019c6666-6666-7666-8666-666666666666');
+  assert.match(meta.time, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/);
+  assert.equal(lines[2], '---');
+  assert.equal(lines[3], '@小助手 @代码审查员 帮我查一下接口为什么报错');
   assert.doesNotMatch(prompt, /adaptor_input_id|channel_id|019c2222-2222-7222-8222-222222222222/);
 });
 
-test('formatInput omits empty quote and mentions in direct chat and renders agent sender name', () => {
+test('formatInput preserves null title/quote and empty mentioned array in direct chat', () => {
   const prompt = formatInput(rowFor({
     message_id: '019caaaa-aaaa-7aaa-8aaa-aaaaaaaaaaaa',
     channel_type: 'im_direct',
@@ -73,21 +83,57 @@ test('formatInput omits empty quote and mentions in direct chat and renders agen
   }));
 
   const lines = prompt.split('\n');
-  assert.equal(lines[0], '[IM 单聊消息]');
-  assert.equal(lines[1], 'conversation_id: 019c9999-9999-7999-8999-999999999999');
-  assert.equal(lines[2], 'message_id: 019caaaa-aaaa-7aaa-8aaa-aaaaaaaaaaaa (seq: 8)');
-  assert.equal(lines[3], 'sender: 019c7777-7777-7777-8777-777777777777 (agent, 代码审查员)');
-  assert.match(lines[4], /^time: \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/);
-  assert.equal(lines[5], '---');
-  assert.equal(lines.slice(6).join('\n'), '第一行\n第二行');
-  assert.doesNotMatch(prompt, /quoted_message_id|mentioned:/);
+  assert.equal(lines[0], '[IM 消息]');
+  const meta = JSON.parse(lines[1]);
+  assert.deepEqual(meta.conversation, {
+    conversation_id: '019c9999-9999-7999-8999-999999999999',
+    kind: 'direct',
+    title: null,
+  });
+  assert.equal(meta.message_id, '019caaaa-aaaa-7aaa-8aaa-aaaaaaaaaaaa');
+  assert.equal(meta.message_seq, 8);
+  assert.deepEqual(meta.sender, {
+    participant_id: '019c7777-7777-7777-8777-777777777777',
+    kind: 'agent',
+    name: '代码审查员',
+  });
+  assert.deepEqual(meta.mentioned, []);
+  assert.equal(meta.quoted_message_id, null);
+  assert.match(meta.time, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/);
+  assert.equal(lines[2], '---');
+  assert.equal(lines.slice(3).join('\n'), '第一行\n第二行');
 });
 
-test('formatSystemPrompt prepends agent identity block and leaves empty prompts untouched', () => {
+test('formatInput falls back to participant objects when mentioned_participants is omitted', () => {
+  const prompt = formatInput(rowFor({
+    message_id: '019cbbbb-bbbb-7bbb-8bbb-bbbbbbbbbbbb',
+    channel_type: 'im_group',
+    conversation_id: '019c3333-3333-7333-8333-333333333333',
+    conversation_title: null,
+    message_seq: 9,
+    sender_id: '019c5555-5555-7555-8555-555555555555',
+    sender_kind: '',
+    content: 'hi',
+    mentioned_agent_ids: ['019c1111-1111-7111-8111-111111111111'],
+    quoted_message_id: null,
+    created_at: Date.parse('2026-12-07T08:46:00.000Z'),
+  }));
+  const meta = JSON.parse(prompt.split('\n')[1]);
+  assert.deepEqual(meta.sender, {
+    participant_id: '019c5555-5555-7555-8555-555555555555',
+    kind: 'unknown',
+    name: '',
+  });
+  assert.deepEqual(meta.mentioned, [
+    { participant_id: '019c1111-1111-7111-8111-111111111111', kind: 'agent', name: '' },
+  ]);
+});
+
+test('formatSystemPrompt prepends unified JSON identity block and leaves empty prompts untouched', () => {
   const agent = { agent_id: '019c1111-1111-7111-8111-111111111111', name: '小助手' };
   assert.equal(
     formatSystemPrompt(agent, '你是一个严谨的助手。'),
-    '[当前身份]\nparticipant_id: 019c1111-1111-7111-8111-111111111111\nkind: agent\nname: 小助手\n---\n\n你是一个严谨的助手。',
+    '[当前身份]\n{"participant_id":"019c1111-1111-7111-8111-111111111111","kind":"agent","name":"小助手"}\n---\n\n你是一个严谨的助手。',
   );
   assert.equal(formatSystemPrompt(agent, null), null);
   assert.equal(formatSystemPrompt(agent, '   '), '   ');

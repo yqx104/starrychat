@@ -219,5 +219,7 @@ test('adaptor IM proxy forwards allowed routes, renews SQLite JWT, and serves th
   const sendJson = JSON.parse(sendOut);
   assert.equal(sendJson.conversation_id, GROUP_ID);
   assert.equal(sendJson.message_seq, 2);
-  assert.deepEqual(sendJson.mentioned, [AGENT_ID]);
+  assert.deepEqual(sendJson.mentioned, [
+    { participant_id: AGENT_ID, kind: 'agent', name: '小助手' },
+  ]);
 });

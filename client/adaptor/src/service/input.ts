@@ -2,12 +2,12 @@ import type { Agent, InboxRow, Message } from '../model/types.ts';
 
 export function formatSystemPrompt(agent: Pick<Agent, 'agent_id' | 'name'>, systemPrompt: string | null): string | null {
   if (systemPrompt === null || !systemPrompt.trim()) return systemPrompt;
-  return `[当前身份]\nparticipant_id: ${agent.agent_id}\nkind: agent\nname: ${agent.name}\n---\n\n${systemPrompt}`;
-}
-
-function formatParticipant(id: string, kind?: string, name?: string): string {
-  const details = [kind, name].filter((value): value is string => !!value);
-  return details.length > 0 ? `${id} (${details.join(', ')})` : id;
+  const identity = {
+    participant_id: agent.agent_id,
+    kind: 'agent',
+    name: agent.name,
+  };
+  return `[当前身份]\n${JSON.stringify(identity)}\n---\n\n${systemPrompt}`;
 }
 
 function formatTimestamp(ms: number): string {
@@ -26,23 +26,33 @@ function formatTimestamp(ms: number): string {
 export function formatInput(row: InboxRow): string {
   const message = JSON.parse(row.message_json) as Message;
   const isGroup = message.channel_type === 'im_group';
-  const lines = [
-    isGroup ? '[IM 群聊消息]' : '[IM 单聊消息]',
-    isGroup && message.conversation_title
-      ? `conversation_id: ${message.conversation_id} (${message.conversation_title})`
-      : `conversation_id: ${message.conversation_id}`,
-    `message_id: ${message.message_id} (seq: ${message.message_seq})`,
-    `sender: ${formatParticipant(message.sender_id, message.sender_kind, message.sender_name)}`,
-  ];
-  if (message.quoted_message_id) {
-    lines.push(`quoted_message_id: ${message.quoted_message_id}`);
-  }
-  const mentions = message.mentioned_participants?.length
-    ? message.mentioned_participants.map(item => formatParticipant(item.participant_id, item.kind, item.name))
-    : (message.mentioned_agent_ids ?? []).map(id => formatParticipant(id));
-  if (mentions.length > 0) {
-    lines.push(`mentioned: ${mentions.join(', ')}`);
-  }
-  lines.push(`time: ${formatTimestamp(message.created_at)}`, '---', message.content);
-  return lines.join('\n');
+  const mentioned = message.mentioned_participants?.length
+    ? message.mentioned_participants.map(item => ({
+      participant_id: item.participant_id,
+      kind: item.kind,
+      name: item.name,
+    }))
+    : (message.mentioned_agent_ids ?? []).map(id => ({
+      participant_id: id,
+      kind: 'agent',
+      name: '',
+    }));
+  const metadata = {
+    conversation: {
+      conversation_id: message.conversation_id,
+      kind: isGroup ? 'group' : 'direct',
+      title: isGroup ? (message.conversation_title ?? null) : null,
+    },
+    message_id: message.message_id,
+    message_seq: message.message_seq,
+    sender: {
+      participant_id: message.sender_id,
+      kind: message.sender_kind || 'unknown',
+      name: message.sender_name ?? '',
+    },
+    mentioned,
+    quoted_message_id: message.quoted_message_id ?? null,
+    time: formatTimestamp(message.created_at),
+  };
+  return `[IM 消息]\n${JSON.stringify(metadata)}\n---\n${message.content}`;
 }

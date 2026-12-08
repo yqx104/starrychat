@@ -95,7 +95,7 @@ test('SQLite prompts replace the base prompt in real Pi, survive edits/restart, 
   const system = (request: any) => request.messages.filter((m: any) => ['system', 'developer'].includes(m.role)).map((m: any) => m.content).join('\n');
   for (const id of ['a', 'b'] as const) {
     const request = await send(id); const text = system(request);
-    assert(text.startsWith(`[当前身份]\nparticipant_id: ${id}\nkind: agent\nname: ${id}\n---\n\n${prompts[id]}`));
+    assert(text.startsWith(`[当前身份]\n{"participant_id":"${id}","kind":"agent","name":"${id}"}\n---\n\n${prompts[id]}`));
     assert(!text.includes(prompts[id === 'a' ? 'b' : 'a'].trim()));
     assert(!text.includes('UNWANTED_'));
     assert(text.includes(`CONTEXT_FOR_${id}`));
@@ -123,7 +123,7 @@ test('SQLite prompts replace the base prompt in real Pi, survive edits/restart, 
   assert.equal(sessions.current('a')?.state?.thinkingLevel, 'low', 'saved thinking overrides restored history');
   const replacementRequest = await send('a');
   assert.equal(replacementRequest.model, 'next-model', 'saved model overrides restored history');
-  assert(system(replacementRequest).startsWith('[当前身份]\nparticipant_id: a\nkind: agent\nname: a\n---\n\nREPLACED_A'));
+  assert(system(replacementRequest).startsWith('[当前身份]\n{"participant_id":"a","kind":"agent","name":"a"}\n---\n\nREPLACED_A'));
   assert(!system(replacementRequest).includes('You are a coding assistant running inside pi'));
   assert(!system(replacementRequest).includes('UNWANTED_'));
   assert.equal(store.session('a')!.session_id, before.session_id);
@@ -134,7 +134,7 @@ test('SQLite prompts replace the base prompt in real Pi, survive edits/restart, 
   assert.equal(sessions.current('a')?.state?.model?.id, 'next-model');
   assert.equal(sessions.current('a')?.state?.thinkingLevel, 'low');
   assert.equal(requests.length, 3, 'restart must not replay messages');
-  assert(system(await send('a')).startsWith('[当前身份]\nparticipant_id: a\nkind: agent\nname: a\n---\n\nREPLACED_A'));
+  assert(system(await send('a')).startsWith('[当前身份]\n{"participant_id":"a","kind":"agent","name":"a"}\n---\n\nREPLACED_A'));
   assert(system(await send('b')).includes(prompts.b));
   assert.equal(store.session('a')!.native_ref_json, before.native_ref_json);
 });

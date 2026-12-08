@@ -166,14 +166,73 @@ test('im CLI supports list-conversations, list-participants, list-messages, and 
   assert.equal(sendPayload.message_id, MSG_ID);
   assert.equal(sendPayload.message_seq, 43);
   assert.equal(sendPayload.quoted_message_id, QUOTE_ID);
-  assert.deepEqual(sendPayload.mentioned, [OTHER_AGENT_ID]);
+  assert.deepEqual(sendPayload.mentioned, [
+    { participant_id: OTHER_AGENT_ID, kind: 'agent', name: '代码审查员' },
+  ]);
   assert.equal('content' in sendPayload, false);
-  const lastPost = seen.at(-1);
+  const lastPost = seen.findLast(item => item.method === 'POST');
   assert.deepEqual(lastPost?.body, {
     content: '第一行\n第二行 `code`',
     quoted_message_id: QUOTE_ID,
     mentioned_agent_ids: [OTHER_AGENT_ID],
   });
+});
+
+test('im CLI send-message degrades gracefully when participant lookup fails and skips lookup when mentioned is empty', async t => {
+  let participantRequests = 0;
+  const server = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : undefined;
+    if (req.method === 'GET' && req.url === '/participants') {
+      participantRequests++;
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: { code: 'INTERNAL_ERROR', message: 'db down' } }));
+      return;
+    }
+    if (req.method === 'POST' && req.url === `/conversations/${GROUP_ID}/messages`) {
+      res.writeHead(201, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        message: {
+          message_id: MSG_ID,
+          message_seq: 44,
+          conversation_id: GROUP_ID,
+          sender_id: AGENT_ID,
+          content: body.content,
+          quoted_message_id: null,
+          mentioned_agent_ids: body.mentioned_agent_ids ?? [],
+          created_at: Date.parse('2026-12-07T08:42:00.000Z'),
+        },
+      }));
+      return;
+    }
+    res.writeHead(404, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: { code: 'NOT_FOUND', message: 'not found' } }));
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const address = server.address();
+  assert(address && typeof address === 'object');
+  t.after(async () => {
+    await new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); });
+  });
+
+  const env = { IM_BASE_URL: `http://127.0.0.1:${address.port}`, IM_TOKEN: 'direct-jwt' };
+
+  const plainRes = await invoke(['send-message', '--conversation', GROUP_ID, '--text', 'plain reply'], env);
+  assert.equal(plainRes.code, 0, plainRes.err);
+  assert.deepEqual(JSON.parse(plainRes.out).mentioned, []);
+  assert.equal(participantRequests, 0);
+
+  const mentionRes = await invoke(
+    ['send-message', '--conversation', GROUP_ID, '--text', 'with mention', '--mention', OTHER_AGENT_ID],
+    env,
+  );
+  assert.equal(mentionRes.code, 0, mentionRes.err);
+  assert.equal(participantRequests, 1);
+  assert.deepEqual(JSON.parse(mentionRes.out).mentioned, [
+    { participant_id: OTHER_AGENT_ID, kind: 'agent', name: '' },
+  ]);
 });
 
 test('im CLI validates arguments and surfaces SEND_RESULT_UNKNOWN on send 5xx/network errors', async t => {
