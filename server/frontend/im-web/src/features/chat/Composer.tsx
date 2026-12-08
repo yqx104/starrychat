@@ -1,4 +1,5 @@
 import {
+  Suspense,
   useCallback,
   useEffect,
   useImperativeHandle,
@@ -14,6 +15,8 @@ import type { Message, Participant } from '../../api/types';
 import { Avatar } from '../../components/Avatar';
 import { Icon } from '../../components/Icon';
 import { Notice } from '../../components/Notice';
+import { useTheme } from '../../themes/ThemeContext';
+import type { ComposerEffectHandle, ComposerInteractionKind } from '../../themes/types';
 import {
   applyInput,
   mentionQuery,
@@ -22,7 +25,6 @@ import {
   type MentionQuery,
   type Selection,
 } from './mentions';
-import { getFrostTextureUrl, SnowOverlay, type SnowOverlayHandle } from './SnowOverlay';
 
 export type SavedChatDraft = { draft: Draft; quote: Message | null };
 
@@ -43,8 +45,7 @@ export function Composer({
   disabled,
   savedDraft,
   onDraftChange,
-  snowEnabled = false,
-  onSnowShake,
+  onInteraction,
 }: {
   ref?: Ref<ComposerHandle>;
   conversationId: string;
@@ -57,9 +58,11 @@ export function Composer({
   disabled: boolean;
   savedDraft?: Draft;
   onDraftChange?: (draft: Draft) => void;
-  snowEnabled?: boolean;
-  onSnowShake?: (kind: 'type' | 'send') => void;
+  onInteraction?: (kind: ComposerInteractionKind) => void;
 }) {
+  const { theme } = useTheme();
+  const ComposerStageEffect = theme.ComposerStageEffect;
+  const ComposerSurfaceEffect = theme.ComposerSurfaceEffect;
   const [draft, setDraft] = useState<Draft>(() => savedDraft ?? { text: '', mentions: [] });
   const draftRef = useRef(draft);
   useEffect(() => {
@@ -70,14 +73,14 @@ export function Composer({
   const mirrorRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const composerBoxRef = useRef<HTMLDivElement>(null);
-  const snowOverlayRef = useRef<SnowOverlayHandle>(null);
+  const composerEffectRef = useRef<ComposerEffectHandle>(null);
 
-  const triggerSnowShake = useCallback(
-    (kind: 'type' | 'send') => {
-      snowOverlayRef.current?.shake(kind);
-      onSnowShake?.(kind);
+  const notifyInteraction = useCallback(
+    (kind: ComposerInteractionKind) => {
+      composerEffectRef.current?.onInteraction?.(kind);
+      onInteraction?.(kind);
     },
-    [onSnowShake],
+    [onInteraction],
   );
   const selectionRef = useRef<Selection>({ start: draft.text.length, end: draft.text.length });
   const pendingCaret = useRef<number | null>(null);
@@ -183,12 +186,12 @@ export function Composer({
         draftRef.current = next;
         setDraft(next);
         closeQuery();
-        triggerSnowShake('type');
+        notifyInteraction('type');
         pendingCaret.current =
           mentionStart + label.length + (separator || after.startsWith(' ') ? 1 : 0);
       },
     }),
-    [agents, disabled, sending, closeQuery, triggerSnowShake],
+    [agents, disabled, sending, closeQuery, notifyInteraction],
   );
 
   const updateQuery = (next: Draft, selection: Selection) => {
@@ -223,7 +226,7 @@ export function Composer({
     const selection = selectionOf(element);
     selectionRef.current = selection;
     updateQuery(next, selection);
-    triggerSnowShake('type');
+    notifyInteraction('type');
   };
 
   const choose = (agent: Participant) => {
@@ -251,7 +254,7 @@ export function Composer({
     draftRef.current = next;
     setDraft(next);
     closeQuery();
-    triggerSnowShake('type');
+    notifyInteraction('type');
     pendingCaret.current =
       current.start + label.length + (separator || suffix.startsWith(' ') ? 1 : 0);
   };
@@ -270,7 +273,7 @@ export function Composer({
     draftRef.current = next;
     setDraft(next);
     closeQuery();
-    triggerSnowShake('type');
+    notifyInteraction('type');
     pendingCaret.current = selectedText ? start + block.length : start + prefix.length + 4;
   };
 
@@ -296,7 +299,7 @@ export function Composer({
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (!draft.text.trim() || sending || disabled) return;
-    triggerSnowShake('send');
+    notifyInteraction('send');
     setSending(true);
     setError('');
     const mentionedIds = [
@@ -335,20 +338,21 @@ export function Composer({
   }
 
   const charCount = [...draft.text].length;
-  const frostTextureUrl = snowEnabled ? getFrostTextureUrl() : null;
 
   return (
     <form className="composer-wrap" onSubmit={submit}>
       {error && <Notice text={error} compact />}
       <div className="composer-stage">
-        {snowEnabled && <SnowOverlay ref={snowOverlayRef} composerBoxRef={composerBoxRef} />}
-        <div ref={composerBoxRef} className={`composer ${snowEnabled ? 'composer--snow' : ''}`}>
-          {snowEnabled && (
-            <div
-              className="composer-frost"
-              aria-hidden="true"
-              style={frostTextureUrl ? { backgroundImage: `url("${frostTextureUrl}")` } : undefined}
-            />
+        {ComposerStageEffect && (
+          <Suspense fallback={null}>
+            <ComposerStageEffect ref={composerEffectRef} composerBoxRef={composerBoxRef} />
+          </Suspense>
+        )}
+        <div ref={composerBoxRef} className="composer">
+          {ComposerSurfaceEffect && (
+            <Suspense fallback={null}>
+              <ComposerSurfaceEffect />
+            </Suspense>
           )}
           {quote && (
             <div className="quote-draft">
@@ -503,7 +507,7 @@ export function Composer({
                   setDraft(next);
                   pendingCaret.current = selection.start + 1;
                   updateQuery(next, { start: selection.start + 1, end: selection.start + 1 });
-                  triggerSnowShake('type');
+                  notifyInteraction('type');
                 }}
               >
                 <Icon name="at" />

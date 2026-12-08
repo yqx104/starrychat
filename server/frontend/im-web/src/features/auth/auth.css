@@ -7,8 +7,8 @@
   align-items: center;
   padding: 36px 20px;
   background:
-    radial-gradient(640px 360px at 50% -8%, rgba(255, 255, 255, 0.065), transparent 72%),
-    radial-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1px), var(--bg-canvas);
+    radial-gradient(640px 360px at 50% -8%, var(--bg-auth-glow), transparent 72%),
+    radial-gradient(var(--bg-auth-dots) 1px, transparent 1px), var(--bg-canvas);
   background-size:
     100% 100%,
     24px 24px,
@@ -18,12 +18,10 @@
 .auth-card {
   width: min(100%, 408px);
   padding: 34px 32px 30px;
-  background: linear-gradient(180deg, #16161a 0%, #101013 100%);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: var(--bg-surface-gradient);
+  border: 1px solid var(--border-default);
   border-radius: var(--radius-xl);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    var(--shadow-lg);
+  box-shadow: var(--highlight-top-strong), var(--shadow-lg);
 }
 
 .auth-brand {
@@ -100,7 +98,7 @@
 
 .auth-switch button:hover:not(:disabled) {
   background: var(--bg-hover);
-  color: #ffffff;
+  color: var(--text-strong);
 }
 
 @media (max-width: 480px) {

@@ -1,9 +1,7 @@
-import { useEffect, useImperativeHandle, useRef, type Ref, type RefObject } from 'react';
+import { useEffect, useImperativeHandle, useRef } from 'react';
+import type { ComposerEffectProps } from '../types';
 import { CORNER_INSET, MAX_PILE_HEIGHT, SnowSimulation, type BoxRect } from './snowPhysics';
-
-export interface SnowOverlayHandle {
-  shake: (kind?: 'type' | 'send') => void;
-}
+import { registerWinterSnowReset } from './snowSession';
 
 export const SNOW_BAND_ABOVE_PX = 124;
 
@@ -18,6 +16,8 @@ let sharedSimulation = new SnowSimulation();
 export function resetSharedSnowSimulation() {
   sharedSimulation = new SnowSimulation();
 }
+
+registerWinterSnowReset(resetSharedSnowSimulation);
 
 let cachedFrostUrl: string | null | undefined;
 
@@ -121,20 +121,25 @@ function measureRelativeBox(canvas: HTMLCanvasElement, target: HTMLElement | nul
   };
 }
 
-export function SnowOverlay({
-  ref,
-  composerBoxRef,
-}: {
-  ref?: Ref<SnowOverlayHandle>;
-  composerBoxRef: RefObject<HTMLDivElement | null>;
-}) {
+export function WinterComposerSurfaceEffect() {
+  const frostTextureUrl = getFrostTextureUrl();
+  return (
+    <div
+      className="composer-frost"
+      aria-hidden="true"
+      style={frostTextureUrl ? { backgroundImage: `url("${frostTextureUrl}")` } : undefined}
+    />
+  );
+}
+
+export function WinterComposerStageEffect({ ref, composerBoxRef }: ComposerEffectProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const lastShakeAtRef = useRef(0);
 
   useImperativeHandle(
     ref,
     () => ({
-      shake: (kind = 'type') => {
+      onInteraction: (kind = 'type') => {
         const now = performance.now();
         if (kind === 'type' && now - lastShakeAtRef.current < 38) return;
         lastShakeAtRef.current = now;

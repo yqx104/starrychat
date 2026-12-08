@@ -1,0 +1,205 @@
+/* Winter Limited Theme — Composer Frosted Trim & Localized Snow */
+[data-theme="winter"] .composer {
+  border-color: rgba(217, 231, 248, 0.23);
+  border-radius: 20px;
+  background:
+    radial-gradient(ellipse 230px 120px at 100% 0%, rgba(188, 214, 244, 0.045), transparent),
+    linear-gradient(180deg, #17171d, #141419);
+  box-shadow:
+    inset 0 1px 0 rgba(239, 247, 255, 0.13),
+    inset 0 0 0 1px rgba(216, 232, 251, 0.045),
+    0 0 0 1px rgba(5, 7, 12, 0.8),
+    0 0 0 5px rgba(211, 228, 251, 0.035),
+    0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+[data-theme="winter"] .composer:focus-within {
+  border-color: rgba(232, 243, 255, 0.33);
+}
+
+.composer-frost {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 0;
+  background-repeat: repeat;
+  background-size: 240px 160px;
+  box-shadow: inset 0 0 12px rgba(206, 230, 255, 0.12);
+  opacity: 0.98;
+  -webkit-mask-image:
+    radial-gradient(
+      ellipse 210px 125px at 100% 0%,
+      #000 6%,
+      rgba(0, 0, 0, 0.75) 30%,
+      transparent 82%
+    ),
+    radial-gradient(
+      ellipse 155px 105px at 0% 100%,
+      #000 4%,
+      rgba(0, 0, 0, 0.6) 25%,
+      transparent 78%
+    ),
+    radial-gradient(ellipse 80px 75px at 100% 100%, rgba(0, 0, 0, 0.4), transparent),
+    linear-gradient(to bottom, rgba(0, 0, 0, 0.18), transparent 14px);
+  mask-image:
+    radial-gradient(
+      ellipse 210px 125px at 100% 0%,
+      #000 6%,
+      rgba(0, 0, 0, 0.75) 30%,
+      transparent 82%
+    ),
+    radial-gradient(
+      ellipse 155px 105px at 0% 100%,
+      #000 4%,
+      rgba(0, 0, 0, 0.6) 25%,
+      transparent 78%
+    ),
+    radial-gradient(ellipse 80px 75px at 100% 100%, rgba(0, 0, 0, 0.4), transparent),
+    linear-gradient(to bottom, rgba(0, 0, 0, 0.18), transparent 14px);
+}
+
+.chat-snow-canvas {
+  position: absolute;
+  left: -18px;
+  right: -18px;
+  bottom: 0;
+  width: calc(100% + 36px);
+  height: calc(100% + 124px);
+  pointer-events: none;
+  z-index: 5;
+}
+
+@media (max-width: 760px) {
+  [data-theme="winter"] .composer {
+    border-radius: 14px;
+  }
+
+  .chat-snow-canvas {
+    left: -10px;
+    right: -10px;
+    width: calc(100% + 20px);
+  }
+}
+
+/* Settings Card Preview & Tag */
+.skin-preview--winter {
+  background:
+    radial-gradient(220px 110px at 50% 85%, rgba(205, 228, 255, 0.07), transparent 75%), #070709;
+}
+
+.skin-mock-composer--winter {
+  border-color: rgba(220, 236, 255, 0.2);
+  box-shadow:
+    inset 0 0 14px rgba(212, 234, 255, 0.11),
+    0 6px 18px rgba(0, 0, 0, 0.45);
+}
+
+.skin-mock-snowbank {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: calc(100% - 1px);
+  width: calc(100% - 12px);
+  height: 8px;
+  filter: drop-shadow(0 -1px 3px rgba(214, 234, 255, 0.25));
+}
+
+.skin-winter-flakes {
+  position: absolute;
+  inset: 14px 18px 50px;
+  pointer-events: none;
+}
+
+.skin-flake {
+  position: absolute;
+  border-radius: 50%;
+  background: #f4f8ff;
+  animation: skin-preview-snow 3.6s linear infinite;
+}
+
+.skin-flake--1 {
+  left: 12%;
+  top: 18%;
+  width: 3px;
+  height: 3px;
+  opacity: 0.75;
+  animation-delay: -0.4s;
+}
+
+.skin-flake--2 {
+  left: 28%;
+  top: 48%;
+  width: 2px;
+  height: 2px;
+  opacity: 0.45;
+  animation-delay: -1.8s;
+}
+
+.skin-flake--3 {
+  left: 44%;
+  top: 12%;
+  width: 3.5px;
+  height: 3.5px;
+  opacity: 0.85;
+  animation-delay: -2.5s;
+}
+
+.skin-flake--4 {
+  left: 61%;
+  top: 38%;
+  width: 2.5px;
+  height: 2.5px;
+  opacity: 0.55;
+  animation-delay: -0.9s;
+}
+
+.skin-flake--5 {
+  left: 76%;
+  top: 20%;
+  width: 3px;
+  height: 3px;
+  opacity: 0.78;
+  animation-delay: -2.1s;
+}
+
+.skin-flake--6 {
+  left: 88%;
+  top: 54%;
+  width: 2px;
+  height: 2px;
+  opacity: 0.42;
+  animation-delay: -1.3s;
+}
+
+.skin-flake--7 {
+  left: 35%;
+  top: 70%;
+  width: 2.5px;
+  height: 2.5px;
+  opacity: 0.65;
+  animation-delay: -3.1s;
+}
+
+@keyframes skin-preview-snow {
+  0% {
+    transform: translateY(-10px);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.82;
+  }
+  80% {
+    opacity: 0.72;
+  }
+  100% {
+    transform: translateY(28px);
+    opacity: 0;
+  }
+}
+
+.skin-tag--winter {
+  background: rgba(205, 230, 255, 0.1);
+  border-color: rgba(205, 230, 255, 0.24);
+  color: #dcecff;
+}

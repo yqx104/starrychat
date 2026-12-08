@@ -5,7 +5,6 @@ import { Avatar } from '../../components/Avatar';
 import { Icon } from '../../components/Icon';
 import { Notice } from '../../components/Notice';
 import { conversationName } from '../conversations/labels';
-import type { SkinId } from '../settings/skins';
 import { Composer, type ComposerHandle, type SavedChatDraft } from './Composer';
 import { MembersPanel } from './MembersPanel';
 import { MessageList } from './MessageList';
@@ -23,7 +22,6 @@ export function ChatView({
   onOpenDirect,
   onBack,
   draftStore,
-  skin = 'none',
 }: {
   active: boolean;
   currentUser: Participant;
@@ -36,7 +34,6 @@ export function ChatView({
   onOpenDirect?: (agent: Participant) => void;
   onBack: () => void;
   draftStore: Map<string, SavedChatDraft>;
-  skin?: SkinId;
 }) {
   const [members, setMembers] = useState<Participant[]>([]);
   const [membersLoading, setMembersLoading] = useState(true);
@@ -447,7 +444,6 @@ export function ChatView({
               onLatestMessage?.(conversation.conversation_id, message);
             }}
             disabled={dissolved}
-            snowEnabled={skin === 'winter'}
           />
         )}
       </div>

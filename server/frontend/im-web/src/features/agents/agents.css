@@ -15,11 +15,11 @@
 .agent-account-list {
   border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
-  background: rgba(5, 5, 6, 0.52);
+  background: var(--bg-inset);
   max-height: 360px;
   overflow: auto;
   scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 
 .agent-account-row {

@@ -6,11 +6,9 @@ import { Icon } from '../components/Icon';
 import { AgentManager } from '../features/agents/AgentManager';
 import { ChatView } from '../features/chat/ChatView';
 import type { SavedChatDraft } from '../features/chat/Composer';
-import { resetSharedSnowSimulation } from '../features/chat/SnowOverlay';
 import { CreateGroupDialog } from '../features/conversations/CreateGroupDialog';
 import { Sidebar, type Section } from '../features/conversations/Sidebar';
 import { SettingsView } from '../features/settings/SettingsView';
-import { readSkinPreference, writeSkinPreference, type SkinId } from '../features/settings/skins';
 
 export function Workspace({
   user,
@@ -41,7 +39,6 @@ export function Workspace({
   const [creating, setCreating] = useState(false);
   const [managingAgents, setManagingAgents] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [skin, setSkin] = useState<SkinId>(() => readSkinPreference());
   const [busyAgent, setBusyAgent] = useState<string | null>(null);
   const [contactError, setContactError] = useState('');
   const [busyConversation, setBusyConversation] = useState<string | null>(null);
@@ -103,16 +100,6 @@ export function Workspace({
       setSettingsOpen(false);
     }
   }, [active]);
-
-  const updateSkin = useCallback((next: SkinId) => {
-    setSkin((prev) => {
-      if (next === 'winter' && prev !== 'winter') {
-        resetSharedSnowSimulation();
-      }
-      return next;
-    });
-    writeSkinPreference(next);
-  }, []);
 
   useEffect(() => {
     if (
@@ -285,12 +272,7 @@ export function Workspace({
         </div>
       )}
       {settingsOpen ? (
-        <SettingsView
-          user={user}
-          skin={skin}
-          onSelectSkin={updateSkin}
-          onBack={() => setSettingsOpen(false)}
-        />
+        <SettingsView user={user} onBack={() => setSettingsOpen(false)} />
       ) : (
         <div className="workspace-layout">
           <Sidebar
@@ -328,7 +310,6 @@ export function Workspace({
                 currentUser={user}
                 conversation={selected}
                 participants={participants}
-                skin={skin}
                 onConversationChange={updateDetails}
                 onMembersLoaded={membersLoaded}
                 onLatestMessage={latestMessageLoaded}

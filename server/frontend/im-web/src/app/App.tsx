@@ -2,6 +2,7 @@ import { BrandMark } from '../components/BrandMark';
 import { Icon } from '../components/Icon';
 import { AuthScreen } from '../features/auth/AuthScreen';
 import { useAuth } from '../features/auth/useAuth';
+import { ThemeProvider } from '../themes/ThemeContext';
 import { Workspace } from './Workspace';
 
 export function App() {
@@ -10,7 +11,7 @@ export function App() {
   const user = state.status === 'authenticated' || state.status === 'reauth' ? state.user : null;
 
   return (
-    <>
+    <ThemeProvider>
       {import.meta.env.VITE_IM_DEMO === 'true' && state.status !== 'authenticated' && (
         <div className="demo-banner" role="status">
           演示预览 · 以下为示例数据，不连接真实业务
@@ -69,6 +70,6 @@ export function App() {
           </div>
         </div>
       )}
-    </>
+    </ThemeProvider>
   );
 }

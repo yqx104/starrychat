@@ -6,12 +6,18 @@ import type { Conversation, Participant } from '../src/api/types';
 import { App } from '../src/app/App';
 import { Composer } from '../src/features/chat/Composer';
 import {
+  LEGACY_SKIN_STORAGE_KEY,
+  readThemePreference,
+  THEME_STORAGE_KEY,
+  THEMES,
+} from '../src/themes/registry';
+import { ThemeProvider } from '../src/themes/ThemeContext';
+import {
   CORNER_INSET,
   MAX_PILE_HEIGHT,
   SnowSimulation,
   type BoxRect,
-} from '../src/features/chat/snowPhysics';
-import { SKIN_STORAGE_KEY } from '../src/features/settings/skins';
+} from '../src/themes/winter/snowPhysics';
 import { testID } from './ids';
 
 function createDeterministicRng(seed = 42) {
@@ -36,13 +42,30 @@ const direct: Conversation = {
   hidden: false,
 };
 
-describe('skin settings and winter snow composer effect', () => {
+describe('theme architecture and winter snow composer effect', () => {
   beforeEach(() => {
-    window.localStorage.removeItem(SKIN_STORAGE_KEY);
+    window.localStorage.removeItem(THEME_STORAGE_KEY);
+    window.localStorage.removeItem(LEGACY_SKIN_STORAGE_KEY);
+    delete document.documentElement.dataset.theme;
   });
 
   afterEach(() => {
-    window.localStorage.removeItem(SKIN_STORAGE_KEY);
+    window.localStorage.removeItem(THEME_STORAGE_KEY);
+    window.localStorage.removeItem(LEGACY_SKIN_STORAGE_KEY);
+    delete document.documentElement.dataset.theme;
+  });
+
+  it('migrates legacy starrychat.skin preference and falls back to default for unknown values', () => {
+    expect(readThemePreference()).toBe('none');
+
+    window.localStorage.setItem(LEGACY_SKIN_STORAGE_KEY, 'winter');
+    expect(readThemePreference()).toBe('winter');
+
+    window.localStorage.setItem(THEME_STORAGE_KEY, 'non-existent-theme');
+    expect(readThemePreference()).toBe('winter');
+
+    window.localStorage.removeItem(LEGACY_SKIN_STORAGE_KEY);
+    expect(readThemePreference()).toBe('none');
   });
 
   it('keeps the same snowfall band and density when a multiline editor grows', () => {
@@ -137,7 +160,7 @@ describe('skin settings and winter snow composer effect', () => {
     expect(sim.totalPileMass()).toBeLessThan(afterTypeMass * 0.75);
   });
 
-  it('triggers typing and send snow shakes from the Composer input lifecycle', async () => {
+  it('mounts theme composer effects and triggers interaction events on typing and sending', async () => {
     vi.spyOn(api, 'send').mockResolvedValue({
       message_seq: 1,
       message_id: testID(99),
@@ -148,35 +171,40 @@ describe('skin settings and winter snow composer effect', () => {
       mentioned_agent_ids: [],
       quoted_message_id: null,
     });
-    const onSnowShake = vi.fn();
+    const onInteraction = vi.fn();
     const user = userEvent.setup();
 
     render(
-      <Composer
-        conversationId={testID(12)}
-        group={false}
-        members={people}
-        participants={people}
-        quote={null}
-        setQuote={() => {}}
-        onSent={() => {}}
-        disabled={false}
-        snowEnabled
-        onSnowShake={onSnowShake}
-      />,
+      <ThemeProvider initialThemeId="winter">
+        <Composer
+          conversationId={testID(12)}
+          group={false}
+          members={people}
+          participants={people}
+          quote={null}
+          setQuote={() => {}}
+          onSent={() => {}}
+          disabled={false}
+          onInteraction={onInteraction}
+        />
+      </ThemeProvider>,
     );
 
-    expect(document.querySelector('.composer-frost')).toBeTruthy();
+    expect(document.documentElement.dataset.theme).toBe('winter');
+    await waitFor(() => {
+      expect(document.querySelector('.composer-frost')).toBeTruthy();
+      expect(document.querySelector('.chat-snow-canvas')).toBeTruthy();
+    });
 
     const input = screen.getByRole('textbox', { name: '消息内容' });
     await user.type(input, '下雪啦');
-    expect(onSnowShake).toHaveBeenCalledWith('type');
+    expect(onInteraction).toHaveBeenCalledWith('type');
 
     await user.keyboard('{Enter}');
-    await waitFor(() => expect(onSnowShake).toHaveBeenCalledWith('send'));
+    await waitFor(() => expect(onInteraction).toHaveBeenCalledWith('send'));
   });
 
-  it('replaces the workspace with full-screen Settings from the bottom-left button and switches between 无皮肤 and 冬日限定', async () => {
+  it('renders all registered themes in Settings, updates root data-theme, and switches between 无皮肤 and 冬日限定', async () => {
     vi.spyOn(api, 'me').mockResolvedValue(people[0]);
     vi.spyOn(api, 'participants').mockResolvedValue(people);
     vi.spyOn(api, 'conversations').mockResolvedValue([direct]);
@@ -189,6 +217,7 @@ describe('skin settings and winter snow composer effect', () => {
 
     const input = await screen.findByRole('textbox', { name: '消息内容' });
     // Default is 无皮肤
+    expect(document.documentElement.dataset.theme).toBe('none');
     expect(document.querySelector('.chat-snow-canvas')).toBeNull();
     expect(document.querySelector('.composer-frost')).toBeNull();
 
@@ -209,6 +238,9 @@ describe('skin settings and winter snow composer effect', () => {
     expect(navButtons[0].textContent).toBe('皮肤');
     expect(navButtons[0].getAttribute('aria-current')).toBe('page');
 
+    const radios = screen.getAllByRole('radio');
+    expect(radios).toHaveLength(THEMES.length);
+
     const noneRadio = screen.getByRole('radio', { name: '无皮肤' });
     const winterRadio = screen.getByRole('radio', { name: '冬日限定' });
     expect(noneRadio.getAttribute('aria-checked')).toBe('true');
@@ -218,7 +250,8 @@ describe('skin settings and winter snow composer effect', () => {
     await user.click(winterRadio);
     expect(winterRadio.getAttribute('aria-checked')).toBe('true');
     expect(noneRadio.getAttribute('aria-checked')).toBe('false');
-    expect(window.localStorage.getItem(SKIN_STORAGE_KEY)).toBe('winter');
+    expect(document.documentElement.dataset.theme).toBe('winter');
+    expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe('winter');
 
     // Return to workspace and verify draft + Winter Limited skin are active
     await user.click(screen.getByRole('button', { name: '返回对话' }));
@@ -227,14 +260,17 @@ describe('skin settings and winter snow composer effect', () => {
 
     const restoredInput = await screen.findByRole('textbox', { name: '消息内容' });
     expect((restoredInput as HTMLTextAreaElement).value).toBe('草稿保留测试');
-    const stage = document.querySelector('.composer-stage');
-    expect(stage?.querySelector('.chat-snow-canvas')).toBeTruthy();
-    expect(stage?.querySelector('.composer-frost')).toBeTruthy();
+    await waitFor(() => {
+      const stage = document.querySelector('.composer-stage');
+      expect(stage?.querySelector('.chat-snow-canvas')).toBeTruthy();
+      expect(stage?.querySelector('.composer-frost')).toBeTruthy();
+    });
 
     // Re-open Settings, switch back to 无皮肤, and press Escape to return
     await user.click(screen.getByRole('button', { name: '设置' }));
     await user.click(screen.getByRole('radio', { name: '无皮肤' }));
-    expect(window.localStorage.getItem(SKIN_STORAGE_KEY)).toBe('none');
+    expect(document.documentElement.dataset.theme).toBe('none');
+    expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe('none');
     await user.keyboard('{Escape}');
 
     expect(document.querySelector('.chat-snow-canvas')).toBeNull();
