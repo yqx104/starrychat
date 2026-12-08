@@ -9,9 +9,9 @@
 - `SessionConfig` 在 `HarnessContext` 之外，还传入 adaptor 主会话 ID、设置、提示词、原生引用和 `allowCreate`。`OpenConfig` 另外包含 `SecretStore`。`SecretStore` 只属于本次会话实例：读取返回快照，写入原子合并单个条目，实例关闭后立即失效。运行器自行决定如何把这些数据交给子进程。
 - `Session` 提供打开、输入、状态、事件、中止和关闭。`nativeRef` 是运行器拥有的、可 JSON 序列化的引用，adaptor 只负责保存和回传；创建对象后、打开进程前先保存引用，避免异常退出后丢失会话身份。`describeSession()` 只返回展示用的历史位置，HTTP 不暴露原始引用。
 - 可选的 `readLiveConfig()`／`applyLiveConfig()` 用于运行中直接修改配置，哪些字段可以热更新由运行器决定：值无效时抛出 `ConfigurationError`，需要重启才能生效的字段抛出 `RestartRequiredError`。原生命令可能部分生效，因此 `LiveConfigUpdate` 返回实际状态、用于重启的配置快照和可选错误。
-- `recoverInputs(inputs)` 可在关闭后调用，只返回能确认已持久化的输入 ID。未返回的 ID 或核对失败都表示结果未知，公共层将其保留为待恢复，不自动重发。`started`／`queued` 表示已接收而非已完成；`handled` 表示输入已被处理，无需核对模型历史。
+- 输入回执 `started`／`queued` 表示已接收而非已完成，`handled` 表示输入已由扩展处理。接口不要求运行器核对输入是否进入持久化历史；未知发送结果由公共层按已接收处理并停止异常实例，重启时残留的发送中输入也按已接收处理，不自动重发。
 - `SessionEvent` 只包含可公开的展示信息。`activity.phase` 使用运行器无关的阶段词汇（`turn_start`、`turn_end`、`compaction_*`、`retry_*`），`tool.phase` 为 `start`／`update`／`end`。`fatal` 表示实例已不能继续派发。
 
-adaptor 的 `src/cmd/harnesses.ts` 是唯一引用具体运行器包的位置：它用静态列表注册驱动，第一个运行器在前端接入时默认选中；各运行器自行校验配置文件中 `harnesses.<id>` 的选项。公共层负责配置修改时机、Agent 根目录与工作目录、队列、启停和恢复状态。
+adaptor 的 `src/cmd/harnesses.ts` 是唯一引用具体运行器包的位置：它用静态列表注册驱动，第一个运行器在前端接入时默认选中；各运行器自行校验配置文件中 `harnesses.<id>` 的选项。公共层负责配置修改时机、Agent 根目录与工作目录、队列、启停和输入状态。
 
 数据库表结构由 adaptor 的 `sql/schema.sql` 定义，contracts 不执行 SQL。接入 Codex、Claude Code 等运行器时，新建对应适配包实现本接口，在注册入口加入实例，并在前端 `features/harness/<id>/` 提供配置表单。

@@ -35,8 +35,8 @@ starrychat/
 | [Trigger](server/backend/trigger/README.md) | 独立 Go 模块，接收 channel 消息并向订阅的 Agent 投递；首版来源为 IM 单聊和群聊。 |
 | [默认 Pi Agent](agents/pi/README.md) | 未修改的 Pi 上游源码与构建入口，通过原生 RPC 执行模型与工具并保存会话历史。 |
 | [客户端 Adaptor](client/adaptor/README.md) | 接入 IM Agent 并选择运行器，接收与持久化消息，管理主会话、派发与恢复；只包含与运行器无关的逻辑。 |
-| [运行器公共接口](client/adaptor/contracts/README.md) | 配置管理、私密数据句柄、会话、热更新、回执、事件和恢复核对契约，不依赖具体运行器。 |
-| [Pi 适配库](client/pi-adaptor/README.md) | 实现 Pi 运行器：通过公开 SDK 管理 Pi 私有配置、目录和凭据服务，封装原生 RPC、steer、事件与历史核对。 |
+| [运行器公共接口](client/adaptor/contracts/README.md) | 配置管理、私密数据句柄、会话、热更新、回执、事件和历史展示契约，不依赖具体运行器。 |
+| [Pi 适配库](client/pi-adaptor/README.md) | 实现 Pi 运行器：通过公开 SDK 管理 Pi 私有配置、目录和凭据服务，封装原生 RPC、steer、事件与历史展示。 |
 
 IM 只承担聊天职责。Trigger 承担触发和路由职责。Pi 的底层库留在默认 Agent 边界内，IM 和 Trigger 不依赖 Pi。
 

@@ -1,7 +1,7 @@
 export { ConfigurationError, RestartRequiredError, InputError, errorMessage } from './errors.ts';
 
 export interface Input { id: number; text: string }
-// Acceptance is not task completion. Only handled inputs need no model-history recovery.
+// Acceptance is not task completion or a guarantee that the input reached model history.
 export type Disposition = 'started' | 'queued' | 'handled';
 export interface Receipt { inputId: number; disposition: Disposition }
 export interface SessionState {
@@ -104,8 +104,6 @@ export interface Session {
   applyLiveConfig?(input: unknown): Promise<LiveConfigUpdate>;
   abort(): Promise<void>;
   close(): Promise<void>;
-  // May run after close(). Return only IDs proven durable; omitted IDs remain uncertain.
-  recoverInputs(inputs: Input[]): Promise<Set<number>>;
 }
 
 export interface HarnessContext {

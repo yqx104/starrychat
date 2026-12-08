@@ -8,7 +8,7 @@ import { ConfigurationError, RestartRequiredError, errorMessage, type Harness, t
 import type { Config } from '../config/config.ts';
 import { Store } from '../repository/store.ts';
 import type { SessionRecord } from '../model/types.ts';
-import { formatInput, formatSystemPrompt } from './input.ts';
+import { formatSystemPrompt } from './input.ts';
 import { agentDirectories, prepareAgentDirectories } from './directories.ts';
 
 const MAX_LIVE_EVENTS = 300;
@@ -217,11 +217,11 @@ export class Sessions {
 
   async resolveInput(sessionId: string, inputId: number, action: 'retry' | 'accepted') {
     const record = this.require(sessionId);
-    if (this.requireAgent(record.agent_id).enabled) throw new APIError(409, 'AGENT_ENABLED', '请先停用 Agent，再处理恢复记录');
+    if (this.requireAgent(record.agent_id).enabled) throw new APIError(409, 'AGENT_ENABLED', '请先停用 Agent，再处理被拒绝的输入');
     await this.reconcile(record.agent_id);
     if (this.requireAgent(record.agent_id).enabled) throw new APIError(409, 'AGENT_ENABLED', 'Agent 已重新启用，请先停用');
     if (!this.store.resolveInput(record.agent_id, inputId, action)) {
-      throw new APIError(409, 'INPUT_STATE_CHANGED', '输入已不处于拒绝或待恢复状态，请刷新');
+      throw new APIError(409, 'INPUT_STATE_CHANGED', '输入已不处于拒绝状态，请刷新');
     }
   }
 
@@ -239,7 +239,7 @@ export class Sessions {
     const nativeRef = record.native_ref_json ? JSON.parse(record.native_ref_json) as unknown : null;
     const harness = this.harnesses.find(item => item.info.id === record.harness);
     return { status: runtime?.status ?? (this.store.agent(agentId)?.enabled ? 'stopped' : 'disabled'),
-      last_error: runtime?.error ?? null, blocked: head && ['rejected', 'needs_recovery'].includes(head.state) ? head.state : null,
+      last_error: runtime?.error ?? null, blocked: head?.state === 'rejected' ? head.state : null,
       pending: runtime?.state?.pending ?? 0, model: runtime?.state?.model ?? null, thinking_level: runtime?.state?.thinkingLevel ?? null,
       session: { session_id: record.session_id, harness: record.harness, cwd: record.cwd,
         history: harness?.describeSession(nativeRef).history ?? null } };
@@ -414,24 +414,12 @@ export class Sessions {
       source: 'live',
     });
   }
-  private async recover(runtime: Runtime, reason: string) {
-    if (!runtime.session) return;
-    try { this.validateSession(runtime.record); } catch { return; }
-    const rows = this.store.recoverable(runtime.record.agent_id);
-    if (!rows.length) return;
-    let persisted = new Set<number>();
-    try { persisted = await runtime.session.recoverInputs(rows.map(row => ({ id: row.id, text: formatInput(row) }))); }
-    catch { /* Unreadable history requires manual recovery. */ }
-    for (const row of rows) this.store.recovery(row.id, persisted.has(row.id), reason);
-  }
   private async stop(runtime: Runtime) {
-    const unconfigured = runtime.status === 'unconfigured';
     runtime.ready = false; runtime.status = 'stopping';
     // close() lets in-flight secret writes finish before the handle is revoked.
     try { await runtime.session?.close(); }
     finally {
       runtime.revokeSecrets?.();
-      if (!unconfigured) await this.recover(runtime, '运行实例已关闭，未能确认输入已持久化；请核对后处理');
       runtime.status = 'disabled';
     }
   }
@@ -487,16 +475,15 @@ export class Sessions {
         });
         const state = await session.open();
         saveReference(state.nativeRef);
-        await this.recover(runtime, '上次输入结果不确定，运行器未能确认输入已持久化；请核对后处理');
         if (this.closed || !this.store.agent(agentId)?.enabled) { await this.stop(runtime); return; }
         if (runtime.status === 'error') return;
+        this.store.acceptInterrupted(agentId);
         runtime.state = state; runtime.ready = true; runtime.status = state.status;
         this.onReady(agentId);
       } catch (error) {
         await runtime.session?.close().catch(() => {});
         runtime.revokeSecrets?.();
         const unconfigured = error instanceof ConfigurationError;
-        if (!unconfigured) await this.recover(runtime, '会话启动失败，原输入保留待恢复');
         runtime.ready = false; runtime.state = undefined;
         runtime.status = unconfigured ? 'unconfigured' : 'error'; runtime.error = errorMessage(error);
         if (!unconfigured) this.recordEvent(record, { type: 'error', text: runtime.error });
@@ -509,7 +496,7 @@ export class Sessions {
   fail(agentId: string, runtime: Runtime, reason: string) {
     if (this.runtimes.get(agentId) !== runtime || runtime.status === 'error') return;
     runtime.ready = false; runtime.status = 'error'; runtime.error = reason;
-    // Close the uncertain instance before allowing an explicit re-enable/recovery.
+    // Close the uncertain instance before allowing an explicit re-enable.
     const previous = this.operations.get(agentId) ?? Promise.resolve();
     const operation = previous.then(async () => {
       await this.stop(runtime);

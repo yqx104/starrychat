@@ -2,6 +2,8 @@
 
 日期：2026-11-14
 
+2026-12-08 更新：已删除收件记录与 Pi JSONL 的输入比对及 `needs_recovery` 状态。`accepted` 为最终状态；残留 `sending` 在下次实例成功启动、就绪前按已接收处理；未知发送错误直接按已接收处理并停止异常实例。两种情况均记录原因、保留原回执、不自动重发；`rejected` 仍需停用后人工处理。会话身份和历史文件缺失保护保留。下文关于输入核对、待恢复状态的描述仅为历史设计，当前约定见 [adaptor README](../adaptor/README.md#投递约定)。
+
 2026-12-06 更新：已移除 adaptor 通过 MCP 接入 IM 的实现（包括 `/mcp` 端点、IM MCP 工具、本地 MCP 凭据与 `ImClient`），同时 `pi-adaptor` 不再加载 Pi 内置的 `mcp`、`codemode` 和 `tool-search` 扩展。adaptor 仅保留 Agent 账号接入、收件与主会话调度；Agent 主动调用 IM 的方案待后续重新设计。
 
 2026-11-23 更新：Pi 已同步为未修改的上游源码快照，后续不得在 `agents/pi/upstream/` 内维护本地改动。pi-adaptor 通过公开 SDK 组合私有配置、凭据与提示词，再运行上游 `runRpcMode`；为控制子进程环境，采用适配层的 JSONL 传输代替固定继承环境的 `RpcClient`。原生 RPC 协议、Agent 执行和会话持久化继续由 Pi 负责。本文后续直接使用 `RpcClient` 的代码与描述保留为历史设计，当前实现见 [pi-adaptor README](../pi-adaptor/README.md) 和 [源码维护说明](../../agents/pi/README.md)。

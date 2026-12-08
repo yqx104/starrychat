@@ -12,7 +12,7 @@ import { buildPiModels } from '../config/models.ts';
 import { runtimeSettings } from '../config/runtime.ts';
 import { validateRuntimeSystemPrompt } from '../config/prompt.ts';
 import { isolatedEnvironment } from './environment.ts';
-import { locateSessionFile, validateSessionFile, readPersistedInputs } from './history.ts';
+import { locateSessionFile, validateSessionFile } from './history.ts';
 
 // Only the model selection and thinking level can change without restarting the process.
 const liveKeys = ['provider', 'model', 'thinking_level'];
@@ -195,12 +195,6 @@ export class PiSession implements Session {
       if (/^(No model|No API key|Authentication failed for)/.test(message)) throw new InputError('rejected', message);
       throw new InputError('unknown', message);
     }
-  }
-
-  async recoverInputs(inputs: Input[]): Promise<Set<number>> {
-    this.locate();
-    const persisted = await readPersistedInputs(this.ref.session_file);
-    return new Set(inputs.filter(input => persisted.has(input.text)).map(input => input.id));
   }
 
   async abort() { if (this.closed || !this.rpc) throw new Error('Pi 会话未打开'); await this.rpc.abort(); }

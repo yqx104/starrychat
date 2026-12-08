@@ -68,9 +68,6 @@ test('Pi RPC transport starts, steers, maps safe events and restores the exact p
   assert.equal((await session.sendInput({ id: 2, text: 'second' })).disposition, 'queued');
   assert.equal((await session.sendInput({ id: 3, text: 'HANDLED' })).disposition, 'handled');
   const state = await session.getState(); assert(state.nativeRef.session_file); assert.equal(state.status, 'busy');
-  const inputs = [{ id: 1, text: 'first' }, { id: 2, text: 'second' }, { id: 3, text: 'HANDLED' }];
-  assert.deepEqual([...await session.recoverInputs(inputs)], [1]);
-  assert.deepEqual([...await session.recoverInputs([{ id: 1, text: 'changed input' }])], []);
   assert(commands(config).filter(command => command.type === 'prompt').every(command => command.streamingBehavior === 'steer'));
   assert(events.some(event => event.type === 'text')); assert(events.some(event => event.type === 'tool'));
   assert(events.some(event => event.type === 'activity' && event.phase === 'turn_start'), 'native events map to shared phases');
@@ -79,7 +76,6 @@ test('Pi RPC transport starts, steers, maps safe events and restores the exact p
   const restored = create({ ...config, allowCreate: false, nativeRef: state.nativeRef });
   t.after(() => restored.close());
   assert.equal((await restored.open()).nativeRef.session_id, config.nativeRef.session_id);
-  assert.deepEqual([...await restored.recoverInputs(inputs)], [1]);
   // File created before the SQLite path update is found by exact native identity.
   await restored.close();
   const found = create({ ...config, allowCreate: false }); t.after(() => found.close());
@@ -136,7 +132,7 @@ test('missing history and a mismatched native identity never silently create a n
   const missing = create({ ...config, nativeRef: { ...config.nativeRef, session_file: join(config.cwd, 'missing.jsonl') } });
   await assert.rejects(missing.open(), /文件缺失/);
   const unknown = create({ ...config, allowCreate: false });
-  await assert.rejects(unknown.open(), /无法确认 Pi 历史/);
+  await assert.rejects(unknown.open(), /会话文件缺失.*不能创建空上下文/);
   const wrong = create(fixture(t, { wrongIdentity: true })); t.after(() => wrong.close());
   await assert.rejects(wrong.open(), /身份发生变化/);
 });

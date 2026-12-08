@@ -34,7 +34,7 @@ export interface Message {
 }
 
 export interface Delivery { agent_id: string; channel_id: string; message: Message }
-export type InputState = 'pending' | 'sending' | 'accepted' | 'rejected' | 'needs_recovery';
+export type InputState = 'pending' | 'sending' | 'accepted' | 'rejected';
 export interface InboxRow {
   id: number; agent_id: string; channel_id: string; message_json: string;
   state: InputState; receipt_disposition: Disposition | null; last_error: string | null;

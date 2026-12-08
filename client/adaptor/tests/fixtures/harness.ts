@@ -23,7 +23,6 @@ export function idleHarness(id = 'idle'): Harness {
         async getState() { throw new Error('idle harness never opens'); },
         async abort() {},
         async close() {},
-        async recoverInputs() { return new Set<number>(); },
       };
     },
     describeSession() { return { history: null }; },

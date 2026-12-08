@@ -250,7 +250,7 @@ export function RuntimePanel({
     });
   }
 
-  const issues = messages.filter((item) => ['rejected', 'needs_recovery'].includes(item.state));
+  const issues = messages.filter((item) => item.state === 'rejected');
   const status = view?.status ?? agent.session_status;
   const needsConfig = status === 'unconfigured';
   const running = ['idle', 'busy', 'compacting'].includes(status);
@@ -294,7 +294,7 @@ export function RuntimePanel({
       )}
 
       {view?.blocked && (
-        <div className="notice warning">派发已暂停，请停用 Agent 并处理待恢复输入。</div>
+        <div className="notice warning">派发已暂停，请停用 Agent 并处理被拒绝的输入。</div>
       )}
 
       <div className="surface-panel runtime-panel">

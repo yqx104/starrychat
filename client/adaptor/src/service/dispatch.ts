@@ -48,7 +48,8 @@ export class Dispatcher {
         if (!this.sessions.isCurrent(agentId, runtime)) return;
         const kind = error instanceof InputError ? error.kind : 'unknown';
         const message = errorMessage(error);
-        this.store.finish(row.id, kind === 'retryable' ? 'pending' : kind === 'rejected' ? 'rejected' : 'needs_recovery', null, message);
+        this.store.finish(row.id, kind === 'retryable' ? 'pending' : kind === 'rejected' ? 'rejected' : 'accepted', null,
+          kind === 'unknown' ? `发送结果未知，已按已接收处理，可能未被处理：${message}` : message);
         if (kind === 'retryable') {
           const count = (this.retries.get(key)?.count ?? 0) + 1;
           this.retries.set(key, { count, at: Date.now() + Math.min(30000, 1000 * 2 ** Math.min(count - 1, 5)) });

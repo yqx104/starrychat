@@ -227,7 +227,7 @@ export function useRuntime(agentId: string, enabled?: boolean) {
       setView(await getMainSession(agentId));
       setRecovery(null);
     } catch (error) {
-      setError(error instanceof Error ? error.message : '恢复处理失败');
+      setError(error instanceof Error ? error.message : '输入处理失败');
     } finally {
       setBusy(false);
     }

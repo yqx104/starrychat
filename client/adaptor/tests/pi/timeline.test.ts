@@ -71,7 +71,6 @@ function setup(t: TestContext, beforeCreate: () => void = () => {}) {
         async getState() { return { nativeRef, status: 'idle', pending: 0, model: { provider: 'p', id: 'm' } }; },
         async abort() {},
         async close() {},
-        async recoverInputs() { return new Set(); },
       };
       return session;
     },

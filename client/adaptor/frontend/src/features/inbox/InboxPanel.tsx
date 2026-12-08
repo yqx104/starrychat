@@ -7,7 +7,6 @@ const inputStates: Record<string, string> = {
   sending: '等待回执',
   accepted: '已接收',
   rejected: '已拒绝',
-  needs_recovery: '待恢复',
 };
 
 const receipts: Record<string, string> = {

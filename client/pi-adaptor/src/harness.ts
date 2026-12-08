@@ -49,7 +49,7 @@ export function createPiHarness(options?: unknown, relativeTo = process.cwd()): 
       validateSession(config);
       let ref = parseNativeRef(config.nativeRef);
       if (!ref) {
-        if (!config.allowCreate) throw new Error('已有输入可能被处理，但缺少 Pi 会话引用；请先核对待恢复输入');
+        if (!config.allowCreate) throw new Error('已有输入可能被处理，但缺少 Pi 会话引用；请恢复原会话引用和历史文件');
         ref = { session_id: randomUUID(), session_file: null };
       }
       return new PiSession({ cliPath: executable, cwd: config.cwd, sessionDir: piSessionDir(config, config.sessionId),

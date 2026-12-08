@@ -25,7 +25,7 @@ CREATE TABLE inbox (
     message_id TEXT NOT NULL,
     channel_id TEXT NOT NULL,
     message_json TEXT NOT NULL,
-    state TEXT NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','sending','accepted','rejected','needs_recovery')),
+    state TEXT NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','sending','accepted','rejected')),
     receipt_disposition TEXT CHECK (receipt_disposition IN ('started','queued','handled')),
     last_error TEXT,
     received_at INTEGER NOT NULL,

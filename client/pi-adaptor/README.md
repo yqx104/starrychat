@@ -21,7 +21,7 @@ src/
 │   ├── rpc-entry.ts        # 公开 SDK 创建运行时，启动原生 runRpcMode
 │   ├── runtime.ts          # 注入私有存储、Provider 与提示词
 │   ├── events.ts           # 原生事件转换为公共展示事件和阶段
-│   ├── history.ts          # 会话文件定位、身份校验与历史输入读取
+│   ├── history.ts          # 会话文件定位、身份校验与展示历史分页读取
 │   └── environment.ts      # RPC 子进程环境变量隔离
 └── model/
     ├── types.ts            # PiSettings、Pi 原生引用、凭据连接和内部启动参数
@@ -30,7 +30,7 @@ src/
 
 依赖方向为 `session → config`，两者都可依赖 `model`；`config` 不依赖会话实现。配置类型与对应配置逻辑放在一起，内部直接引用具体文件。配置函数只返回规范化的数据快照，由 adaptor 统一提交 SQLite，pi-adaptor 不直接写数据库。测试按 `tests/config/`、`tests/session/` 对应组织，公共 RPC 子进程夹具在 `tests/fixtures/`。adaptor 与真实 Pi 的端到端测试位于 adaptor 的 `tests/pi/`。
 
-在项目根完成依赖安装和 Pi 模型目录准备后，执行 `npm run build:adaptor`。默认入口是 `client/pi-adaptor/dist/session/rpc-entry.js`；adaptor 配置 `harnesses.pi.cli_path` 可指定其他兼容入口，相对路径按配置文件所在目录解析，其他键会被拒绝。Pi SDK 在子进程启动或历史核对时才加载，Pi 缺少构建或启动失败不会影响 adaptor 收件。上游源码与来源提交逐字节一致，项目适配不得修改 `agents/pi/upstream/`，详见[源码维护与构建说明](../../agents/pi/README.md)。
+在项目根完成依赖安装和 Pi 模型目录准备后，执行 `npm run build:adaptor`。默认入口是 `client/pi-adaptor/dist/session/rpc-entry.js`；adaptor 配置 `harnesses.pi.cli_path` 可指定其他兼容入口，相对路径按配置文件所在目录解析，其他键会被拒绝。Pi 缺少构建或启动失败不会影响 adaptor 收件。上游源码与来源提交逐字节一致，项目适配不得修改 `agents/pi/upstream/`，详见[源码维护与构建说明](../../agents/pi/README.md)。
 
 上游 `RpcClient` 固定继承宿主环境，无法满足实例凭据隔离，因此 pi-adaptor 使用独立的进程传输层，命令和事件格式与原生保持一致。私有配置通过 `SettingsManager.inMemory`、`CredentialStore`、Provider 注册和 ResourceLoader 配置接入，不修改或替换上游实现。当前不加载 Pi 的内置 `mcp`、`codemode` 和 `tool-search` 扩展。
 
@@ -53,7 +53,7 @@ adaptor 只管理 `<agent_root>/<agent_id>/` 和其中的 `workspace/`。`prepar
 - `onEvent()` 只发出可展示的文本、工具名称与阶段、队列数量、活动和错误，不暴露原始 response、模型 headers 或工具参数。`agent_start`／`agent_settled`／`compaction_*`／`auto_retry_*` 分别映射为公共阶段 `turn_start`／`turn_end`／`compaction_*`／`retry_*`。迟到的原生 response 不参与输入状态更新。
 - `getState()` 验证身份并返回精简状态；打开后每 10 秒自动检查一次，同一实例最多一个在途检查，关闭后不再发布结果。探活失败会转为公共的 `fatal` 错误事件，adaptor 无需理解 Pi 的阶段名称。
 - `readLiveConfig()` 通过原生 RPC 读取当前进程的实际模型、思考强度和可用模型（只含 Provider、ID、名称和 `thinking_levels`）。档位通过 Pi 的公开 `getSupportedThinkingLevels(model)` 从已加载模型读取。`applyLiveConfig()` 只接受 `provider`、`model`、`thinking_level`，其他字段抛出 `RestartRequiredError`；依次发送 `set_model`、`set_thinking_level`，再重新 `get_state`，返回实际状态和用于重启的配置快照，不会重建进程、修改模型定义或认证。原生拒绝时同样回读实际状态并返回错误；传输失败或状态无法确认时抛错，由 adaptor 停止派发并关闭实例。
-- `recoverInputs(inputs)` 用 Pi 原生历史解析器读取已写入文件的 user 文本，在 Pi 内部匹配完整输入，只向 adaptor 返回确切确认的输入 ID，可在关闭后调用。未找到或被扩展改写的输入不会被判定为未执行，而是保留为待恢复；不重建模型上下文。
+- 不提供输入持久化核对接口，也不为收件状态扫描 JSONL 或匹配 user 文本。adaptor 将未知发送结果与重启时残留的发送中输入按已接收处理，允许尚在内存队列中的输入丢失，不自动重发。会话身份和历史文件存在性检查仍保留，页面历史按需分页读取。
 - `close()` 先等待进行中的凭据续期提交完成并撤销凭据服务，再给 abort 最多 3 秒，然后停止子进程（SIGTERM，约 1 秒后可 SIGKILL）。历史与绑定由 adaptor 保留。
 
 ## 配置

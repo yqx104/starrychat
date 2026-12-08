@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import { InboxPanel } from '../src/features/inbox/InboxPanel';
 import { RuntimePanel } from '../src/features/runtime/RuntimePanel';
 import { message, mia, mockApi, session } from './fixtures';
 
@@ -287,7 +288,7 @@ describe('runtime session', () => {
       }
     });
     const user = userEvent.setup();
-    render(<RuntimePanel agent={mia} messages={[message(17, '待核对的输入', 'needs_recovery')]} />);
+    render(<RuntimePanel agent={mia} messages={[message(17, '被拒绝的输入', 'rejected')]} />);
     await screen.findByText('主会话 session-id');
     await user.click(screen.getByRole('button', { name: '确认重试' }));
     expect(writes).toEqual([]);
@@ -300,6 +301,31 @@ describe('runtime session', () => {
         body: { action: 'accepted', confirmed: true },
       },
     ]);
+  });
+
+  it('shows an uncertain acceptance reason in the inbox without offering a retry', async () => {
+    mockApi();
+    const item = {
+      ...message(18, '发送结果未知的输入', 'accepted'),
+      last_error: '发送结果未知，已按已接收处理，可能未被处理：RPC 超时',
+    };
+    render(
+      <>
+        <InboxPanel
+          messages={[item]}
+          before={undefined}
+          hasMore={false}
+          onLatest={() => {}}
+          onOlder={() => {}}
+        />
+        <RuntimePanel agent={mia} messages={[item]} />
+      </>,
+    );
+    await screen.findByText('主会话 session-id');
+    expect(screen.getByText(item.last_error)).toBeTruthy();
+    expect(screen.getByText('已接收 · 已插队')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '确认重试' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '核对后标记已接收' })).toBeNull();
   });
 
   it('aborts the active session and renders its returned state', async () => {

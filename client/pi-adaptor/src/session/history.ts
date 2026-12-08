@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, openSync, readSync, closeSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, openSync, readSync, closeSync, readdirSync, statSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import type { HistoryEntry, HistoryPage, HistoryReadOptions } from '@starrychat/adaptor-contracts';
 import type { NativeRef } from '../model/types.ts';
@@ -42,7 +42,7 @@ export function locateSessionFile(ref: NativeRef, sessionDir: string, allowCreat
   });
   if (matches.length > 1) throw new Error('找到多个同 ID 的 Pi 会话文件，请先核对');
   if (matches.length === 1) return join(sessionDir, matches[0]);
-  if (!allowCreate) throw new Error('已有输入可能被处理，但无法确认 Pi 历史；请先核对待恢复输入');
+  if (!allowCreate) throw new Error('已有输入可能被处理，但 Pi 会话文件缺失；请恢复文件，不能创建空上下文');
   return ref.session_file;
 }
 
@@ -55,19 +55,6 @@ export function validateSessionFile(ref: NativeRef, sessionFile: string | undefi
     return file;
   }
   return ref.session_file;
-}
-
-export async function readPersistedInputs(sessionFile: string | null): Promise<Set<string>> {
-  if (!sessionFile) return new Set();
-  const { parseSessionEntries } = await import('@earendil-works/pi-coding-agent');
-  const entries = parseSessionEntries(readFileSync(sessionFile, 'utf8'));
-  const texts = new Set<string>();
-  for (const entry of entries) {
-    if (entry.type !== 'message' || entry.message.role !== 'user') continue;
-    const content = entry.message.content;
-    texts.add(typeof content === 'string' ? content : content.filter(part => part.type === 'text').map(part => part.text).join(''));
-  }
-  return texts;
 }
 
 function parseEntryTimestamp(entry: Record<string, unknown>, message?: Record<string, unknown>): number {

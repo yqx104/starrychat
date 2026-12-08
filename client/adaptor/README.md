@@ -20,7 +20,7 @@ TypeScript 后端使用 SQLite 保存接入的 IM Agent 和本机收件箱；Rea
 
 HTTP 层调用业务层，业务层使用存储层和外部客户端；客户端不访问 SQLite。Trigger 客户端通过回调交付消息，`service/connections.ts` 先完成落盘，再让客户端发送 ACK，最后唤醒派发器。`sql/schema.sql` 保存当前完整结构；测试位于 `tests/`，其中 `tests/pi/` 是使用 Pi 的端到端测试。
 
-公共运行接口见 [contracts](contracts/README.md)。`Sessions` 只负责配置修改时机、会话调度与恢复状态，不 import 任何具体运行器；运行器列表由 `cmd/main.ts` 注入。运行器配置、私密数据、目录布局和原生引用的结构都由运行器解释，SQLite 只保存运行器标识和这些不透明数据。adaptor 先保存运行器生成的引用再打开会话；恢复时只采纳运行器确认的输入 ID。
+公共运行接口见 [contracts](contracts/README.md)。`Sessions` 只负责配置修改时机、会话调度与输入状态，不 import 任何具体运行器；运行器列表由 `cmd/main.ts` 注入。运行器配置、私密数据、目录布局和原生引用的结构都由运行器解释，SQLite 只保存运行器标识和这些不透明数据。adaptor 先保存运行器生成的引用再打开会话；不将收件记录与运行器历史逐条比对。
 
 ## 本机运行
 
@@ -121,7 +121,7 @@ ADAPTOR_API_TARGET=http://127.0.0.1:4183 npm run dev --workspace=@starrychat/ada
 | `GET /agents/{id}/main-session` | 返回主会话 `{session_id,harness,cwd,history}`、状态、模型、实际 `thinking_level`、队列数量、错误和派发阻塞状态；`history` 是运行器提供的展示路径 |
 | `POST /sessions/{id}/abort` | JSON `{}`；中止当前执行，保留进程与 Agent 启用状态 |
 | `GET /sessions/{id}/events` | 可选 `after`、`epoch`；返回 `{epoch,events,truncated}`，以进程 epoch 识别后端重启 |
-| `POST /sessions/{id}/inputs/{input_id}/resolve` | 停用后核对历史，再提交 `{action:"retry"或"accepted",confirmed:true}`；仅处理拒绝／待恢复记录 |
+| `POST /sessions/{id}/inputs/{input_id}/resolve` | 停用后确认处理方式，再提交 `{action:"retry"或"accepted",confirmed:true}`；仅处理被拒绝的输入 |
 
 连接状态为 `disabled`、`connecting`、`online`、`reconnecting`、`auth_required` 或 `conflict`。会话状态单独展示：`unconfigured`、`starting`、`idle`、`busy`、`compacting`、`stopping`、`stopped`、`disabled` 或 `error`。停用不会删除收件记录、历史或云端账号。前端每两秒轮询一次；每个 session 在内存中缓存最近 300 条执行事件，不持久化，重启后清空。事件阶段使用运行器无关的公共词汇，运行器原生历史仍然保留。
 
@@ -139,9 +139,11 @@ ack      {message_id}                       adaptor → Trigger
 
 落盘与 ACK 完成后唤醒 Dispatcher；派发失败不影响 ACK。后台每 2 秒补扫一次。每个 session 只有一个派发流程，不同 session 可以并行推进；每条输入只等待运行器的接收回执，不等模型执行完成。压缩等明确的暂时拒绝按 1、2、4、8、16、30 秒退避，后续输入不会越过队首。
 
-投递状态有 `pending`、`sending`、`accepted`、`rejected`、`needs_recovery`。回执 `started`／`queued`／`handled` 分别表示已启动、已排队和已被扩展处理，都不代表业务任务完成。
+投递状态有 `pending`、`sending`、`accepted`、`rejected`。回执 `started`／`queued`／`handled` 分别表示已启动、已排队和已被扩展处理，都不代表业务任务完成。
 
-关闭和恢复时，运行器核对持久化的输入是否与带本地输入 ID 的完整信封一致，并返回已确认的输入 ID；公共层不读取或匹配原生历史文本。找到确切记录即可确认已接收；扩展改写了输入、队列未落盘、实例连接断开等无法核对的情况进入待恢复，并暂停该 session。重启不会把 `sending` 直接回退为 `pending`，也不会自动重放结果未知的输入。页面提供停用后核对与重试的操作；重试可能再次执行原工具。已保存的历史文件缺失时必须恢复文件，不能静默新建空上下文。仅有 `handled` 回执、没有模型历史的空会话可以按原 ID 重新打开。
+`accepted` 是最终状态，启停时不再与运行器历史核对，即使已排队的输入尚未写入历史也不重发。残留的 `sending` 在下次会话成功打开后、实例就绪前统一转为 `accepted`；停用或启动失败时保持原状态。发送遇到超时、进程退出或异常回执等未知结果时，直接记为 `accepted`，同时停止异常实例，由用户停用后重新启用。两种按已接收处理的情况均在 `last_error` 留下可能未处理的原因，并保留原回执或空值，不伪造 `handled`。这允许重启或异常时偶尔丢失尚未消费的输入，以避免重复执行和历史核对开销。
+
+`rejected` 仍阻塞后续派发，重启不会自动解决；用户需先停用 Agent，在页面确认重试或标为已接收，再重新启用。已保存的历史文件缺失时必须恢复文件，不能静默新建空上下文。仅有 `handled` 回执、没有模型历史的空会话可以按原 ID 重新打开。
 
 ## 验证
 

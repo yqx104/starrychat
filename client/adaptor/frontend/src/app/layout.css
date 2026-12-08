@@ -215,8 +215,7 @@
 .status-pill.auth_required,
 .status-pill.conflict,
 .status-pill.error,
-.status-pill.rejected,
-.status-pill.needs_recovery {
+.status-pill.rejected {
   background: var(--danger-bg);
   border-color: var(--danger-border);
   color: var(--danger-text);

@@ -98,7 +98,7 @@ test('sessions dispatch concurrently, preserve per-session order/provenance and 
   f.dispatcher.start();
   await until(() => f.inputs('b')[0].state === 'accepted');
   assert.equal(f.inputs('a')[1].state, 'sending', 'B must not wait for A receipt');
-  assert.equal(f.sessions.view('a').blocked, null, 'waiting for a receipt is not a recovery pause');
+  assert.equal(f.sessions.view('a').blocked, null, 'waiting for a receipt is not a rejection');
   for (let i = 0; i < 30; i++) f.dispatcher.wake('a');
   assert.equal(f.store.receive(first), false); f.dispatcher.wake('a');
   await until(() => f.inputs('a').every(input => input.state === 'accepted'));
@@ -119,7 +119,7 @@ test('sessions dispatch concurrently, preserve per-session order/provenance and 
   assert.notEqual(f.store.session('a')!.session_id, f.store.session('b')!.session_id);
 });
 
-test('disable stops dispatch; late replies cannot overwrite recovery; re-enable restores the same session', async t => {
+test('disable leaves sending untouched; re-enable accepts it before dispatch and ignores late replies', async t => {
   const f = setup(t); f.add('a', { receiptDelayMs: 600 });
   f.store.receive(delivery('a', 'one')); f.store.receive(delivery('a', 'two'));
   f.sessions.startAll(); f.dispatcher.start();
@@ -128,49 +128,66 @@ test('disable stops dispatch; late replies cannot overwrite recovery; re-enable 
   await until(() => f.sessions.view('a').session.history != null);
   const original = f.store.session('a')!;
   f.store.enable('a', false); await f.sessions.reconcile('a');
-  assert.equal(f.inputs('a')[1].state, 'accepted', 'persisted input can be reconciled without replay');
+  assert.equal(f.inputs('a')[1].state, 'sending', 'stopping does not inspect history or resolve in-flight inputs');
   assert.equal(f.inputs('a')[0].state, 'pending'); assert.equal(f.prompts('a').length, 1);
   assert.equal(f.sessions.view('a').status, 'disabled');
   f.store.enable('a', true); await f.sessions.reconcile('a');
+  const interrupted = f.inputs('a')[1];
+  assert.equal(interrupted.state, 'accepted');
+  assert.equal(interrupted.receipt_disposition, null);
+  assert.match(String(interrupted.last_error), /启动时已按已接收处理/);
   await until(() => f.inputs('a')[0].state === 'accepted');
+  assert.deepEqual(f.inputs('a')[1], interrupted, 'late results must not overwrite the acceptance reason');
   assert.equal(f.store.session('a')!.session_id, original.session_id);
   assert.equal(JSON.parse(f.store.session('a')!.native_ref_json!).session_id, JSON.parse(original.native_ref_json!).session_id);
   assert.equal(f.prompts('a').length, 2);
 });
 
-test('uncertain input blocks only its session and survives backend restart until explicitly resolved', async t => {
+test('a crashed send is accepted, stops only its runtime and is not replayed on backend restart', async t => {
   const f = setup(t); f.add('a'); f.add('b');
+  f.store.receive(delivery('a', 'first'));
+  await f.sessions.reconcile('a'); f.dispatcher.start();
+  await until(() => f.inputs('a')[0].state === 'accepted');
   f.store.receive(delivery('a', 'CRASH')); f.store.receive(delivery('a', 'later')); f.store.receive(delivery('b', 'healthy'));
-  f.sessions.startAll(); f.dispatcher.start();
-  await until(() => f.sessions.view('a').status === 'error' && f.inputs('a')[1].state === 'needs_recovery');
+  f.sessions.startAll(); f.dispatcher.wake('a');
+  await until(() => f.sessions.view('a').status === 'error' && f.inputs('a')[1].state === 'accepted');
   await until(() => f.inputs('b')[0].state === 'accepted');
-  assert.equal(f.inputs('a')[0].state, 'pending'); assert.equal(f.prompts('a').length, 1);
+  const uncertain = f.inputs('a')[1];
+  assert.equal(uncertain.receipt_disposition, null);
+  assert.match(String(uncertain.last_error), /发送结果未知.*已按已接收处理/);
+  assert.equal(f.inputs('a')[0].state, 'pending'); assert.equal(f.prompts('a').length, 2);
   f.dispatcher.stop(); await f.sessions.close(); await f.dispatcher.drain();
   const restarted = new Sessions(f.store, f.config, f.harnesses); const dispatch = new Dispatcher(f.store, restarted);
+  t.after(async () => { dispatch.stop(); await restarted.close(); await dispatch.drain(); });
   restarted.onReady = id => dispatch.wake(id);
   restarted.startAll(); dispatch.start();
-  await until(() => restarted.view('a').status === 'error');
-  assert.equal(f.inputs('a')[1].state, 'needs_recovery'); assert.equal(f.prompts('a').length, 1);
-  f.store.enable('a', false); await restarted.reconcile('a');
-  assert(f.store.resolveInput('a', Number(f.inputs('a')[1].id), 'retry'));
-  // A user repairs the source of failure before retrying. A retry is never performed automatically.
-  f.store.db.prepare('UPDATE inbox SET message_json=? WHERE id=?').run(JSON.stringify(delivery('a', 'repaired').message), f.inputs('a')[1].id);
-  f.store.enable('a', true); await restarted.reconcile('a');
   await until(() => f.inputs('a').every(input => input.state === 'accepted'));
+  assert.deepEqual(f.inputs('a')[1], uncertain);
+  assert.equal(f.prompts('a').length, 3);
+  assert.equal(restarted.view('a').blocked, null);
   dispatch.stop(); await restarted.close(); await dispatch.drain();
 });
 
-test('queued input absent from history becomes needs_recovery; a settled input remains accepted', async t => {
+test('accepted inputs remain final across restarts even when queued text is absent or history text changes', async t => {
   const f = setup(t); f.add('a');
   f.store.receive(delivery('a', 'first')); f.store.receive(delivery('a', 'queued'));
   await f.sessions.reconcile('a'); f.dispatcher.start();
   await until(() => f.inputs('a').every(input => input.state === 'accepted'));
+  const accepted = f.inputs('a');
   f.store.enable('a', false); await f.sessions.reconcile('a');
-  assert.equal(f.inputs('a')[0].state, 'needs_recovery');
+  assert.deepEqual(f.inputs('a'), accepted);
   assert.equal(f.inputs('a')[0].receipt_disposition, 'queued');
-  assert.equal(f.inputs('a')[1].state, 'accepted');
+  const history = f.sessions.view('a').session.history!;
+  const entries = readFileSync(history, 'utf8').trim().split('\n').map(line => JSON.parse(line));
+  assert.equal(entries.filter(entry => entry.type === 'message').length, 1, 'queued input never reached history');
+  entries[1].message.content = 'legacy input format in another timezone';
+  writeFileSync(history, entries.map(entry => JSON.stringify(entry)).join('\n') + '\n');
   f.store.enable('a', true); await f.sessions.reconcile('a'); await delay(75);
-  assert.equal(f.prompts('a').length, 2); assert.equal(f.sessions.view('a').blocked, 'needs_recovery');
+  assert.deepEqual(f.inputs('a'), accepted);
+  assert.equal(f.prompts('a').length, 2); assert.equal(f.sessions.view('a').blocked, null);
+  f.store.receive(delivery('a', 'later')); f.dispatcher.wake('a');
+  await until(() => f.inputs('a')[0].state === 'accepted');
+  assert.equal(f.prompts('a').length, 3);
 });
 
 test('transient rejection backs off at the head; explicit rejection pauses without changing enabled', async t => {
@@ -182,6 +199,34 @@ test('transient rejection backs off at the head; explicit rejection pauses witho
   await until(() => f.inputs('a')[1].state === 'rejected');
   assert.equal(f.inputs('a')[2].state, 'accepted'); assert.equal(f.inputs('a')[0].state, 'pending');
   assert.equal(f.prompts('a').length, 3); assert.equal(f.store.agent('a')!.enabled, 1);
+  assert.equal(f.sessions.view('a').blocked, 'rejected');
+  const rejectedId = Number(f.inputs('a')[1].id);
+  const sessionId = f.store.session('a')!.session_id;
+  await assert.rejects(f.sessions.resolveInput(sessionId, rejectedId, 'retry'), /请先停用/);
+  f.store.enable('a', false); await f.sessions.reconcile('a');
+  f.store.enable('a', true); await f.sessions.reconcile('a');
+  assert.equal(f.sessions.view('a').blocked, 'rejected', 'restarting does not resolve rejected inputs');
+  assert.equal(f.prompts('a').length, 3);
+  f.store.enable('a', false); await f.sessions.reconcile('a');
+  await f.sessions.resolveInput(sessionId, rejectedId, 'retry');
+  // Repair the fixture's rejection before the explicitly requested retry.
+  f.store.db.prepare('UPDATE inbox SET message_json=? WHERE id=?').run(JSON.stringify(delivery('a', 'repaired').message), rejectedId);
+  f.store.enable('a', true); await f.sessions.reconcile('a');
+  await until(() => f.inputs('a').every(input => input.state === 'accepted'));
+  assert.equal(f.prompts('a').length, 5);
+});
+
+test('accepting an unknown send does not allow creating empty history on restart', async t => {
+  const f = setup(t); f.add('a'); f.store.receive(delivery('a', 'CRASH'));
+  await f.sessions.reconcile('a'); f.dispatcher.start();
+  await until(() => f.sessions.view('a').status === 'error' && f.inputs('a')[0].state === 'accepted');
+  assert.equal(f.store.hasHistory('a'), true);
+  f.store.enable('a', false); await f.sessions.reconcile('a');
+  f.store.enable('a', true); await f.sessions.reconcile('a');
+  assert.equal(f.sessions.view('a').status, 'error');
+  assert.match(f.sessions.view('a').last_error!, /会话文件缺失.*不能创建空上下文/);
+  assert.equal(f.inputs('a')[0].state, 'accepted');
+  assert.equal(f.prompts('a').length, 1);
 });
 
 test('handled input without model history does not prevent reopening the same empty session', async t => {
@@ -207,7 +252,7 @@ test('periodic scan recovers a lost receipt wakeup; new arrivals are read after 
   assert.equal(f.prompts('a').length, 2);
 });
 
-test('runtime HTTP API enforces config lifecycle, exposes safe events and validates manual recovery', async t => {
+test('runtime HTTP API enforces config lifecycle, exposes safe events and only resolves rejected inputs', async t => {
   const f = setup(t); f.add('a');
   const server = createApp(f.config, new Agents(f.store, f.config, f.connections, f.sessions), f.sessions, () => f.store.checkHealth()); server.listen(0, '127.0.0.1'); await once(server, 'listening');
   const address = server.address(); assert(address && typeof address === 'object');
@@ -245,7 +290,8 @@ test('runtime HTTP API enforces config lifecycle, exposes safe events and valida
   assert.equal(f.store.session('a')!.session_id, sessionId);
   assert.equal(f.store.session('a')!.cwd, join(f.config.agent_root, 'a', 'workspace'));
   const id = Number(f.inputs('a')[0].id);
-  f.store.db.prepare("UPDATE inbox SET state='needs_recovery' WHERE id=?").run(id);
+  await request(`/sessions/${sessionId}/inputs/${id}/resolve`, 'POST', { action: 'retry', confirmed: true }, 409);
+  f.store.db.prepare("UPDATE inbox SET state='rejected' WHERE id=?").run(id);
   await request(`/sessions/${sessionId}/inputs/${id}/resolve`, 'POST', { action: 'retry' }, 400);
   await request(`/sessions/${sessionId}/inputs/${id}/resolve`, 'POST', { action: ['retry'], confirmed: true }, 400);
   await request(`/sessions/${sessionId}/inputs/${id}/resolve`, 'POST', { action: 'accepted', confirmed: true });
@@ -375,6 +421,22 @@ test('changing agent_root refuses to silently replace existing paths or history'
   await moved.close();
   assert.equal(existsSync(join(f.directory, 'new-root')), false, 'invalid layout must not create empty history directories');
   assert.deepEqual(f.store.session('a'), record);
+});
+
+test('startup refuses the removed inbox state without modifying existing data', t => {
+  const directory = mkdtempSync(join(tmpdir(), 'adaptor-old-state-')); t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const path = join(directory, 'legacy.sqlite');
+  const db = new DatabaseSync(path);
+  db.exec(schema.replace("'sending','accepted','rejected'", "'sending','accepted','rejected','needs_recovery'"));
+  db.exec(`INSERT INTO agents VALUES ('a','a','a','private',9999999999999,0,1,1);
+    INSERT INTO main_session (session_id,agent_id,harness,cwd,updated_at) VALUES ('s','a','pi','/unused',1);
+    INSERT INTO inbox (agent_id,message_id,channel_id,message_json,state,received_at)
+      VALUES ('a','m','c','{}','needs_recovery',1);`);
+  db.close();
+  const before = readFileSync(path);
+  assert.throws(() => new Store(path), /SQLite 结构与当前 schema.sql 不一致/);
+  assert.deepEqual(readFileSync(path), before);
+  assert.deepEqual(readdirSync(directory), ['legacy.sqlite']);
 });
 
 test('startup rejects an outdated schema without changing the database or creating backups', t => {

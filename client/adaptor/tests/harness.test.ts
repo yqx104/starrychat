@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test, type TestContext } from 'node:test';
-import { ConfigurationError, RestartRequiredError, type Harness, type Input, type OpenConfig, type SessionEvent, type SessionState } from '@starrychat/adaptor-contracts';
+import { ConfigurationError, InputError, RestartRequiredError, type Harness, type Input, type OpenConfig, type SessionEvent, type SessionState } from '@starrychat/adaptor-contracts';
 import { Store } from '../src/repository/store.ts';
 import { Sessions } from '../src/service/sessions.ts';
 import { Dispatcher } from '../src/service/dispatch.ts';
@@ -30,9 +30,9 @@ function fixture(t: TestContext) {
     auth: {},
   });
   store.add({ agent_id: 'a', name: 'a', username: 'a', token: 'unused', expires_at: Date.now() + 3600000 }, 'fixture', join(config.agent_root, 'a', 'workspace'));
-  const opened: OpenConfig[] = []; const sent: Input[] = []; const recovered: Input[][] = [];
-  const durable = new Set<number>(); const listeners = new Set<(event: SessionEvent) => void>();
-  let saves = 0; let closes = 0; let recoveryFails = false;
+  const opened: OpenConfig[] = []; const sent: Input[] = [];
+  const listeners = new Set<(event: SessionEvent) => void>();
+  let saves = 0; let closes = 0;
   const harness: Harness = {
     info: { id: 'fixture', label: 'Fixture' },
     prepare(context) { mkdirSync(join(context.root, 'fixture-data'), { recursive: true }); },
@@ -60,13 +60,7 @@ function fixture(t: TestContext) {
         async getState() { return state; },
         async sendInput(input) {
           sent.push(input);
-          if (sent.length === 1) durable.add(input.id);
           return { inputId: input.id, disposition: sent.length === 1 ? 'started' : 'queued' };
-        },
-        async recoverInputs(inputs) {
-          recovered.push(inputs);
-          if (recoveryFails) throw new Error('native evidence unavailable');
-          return new Set(inputs.filter(input => durable.has(input.id)).map(input => input.id));
         },
         async readLiveConfig() { return { config: { flavour: 'live' }, options: { live_choices: ['x'] } }; },
         async applyLiveConfig(input) {
@@ -99,13 +93,12 @@ function fixture(t: TestContext) {
     content: id, mentioned_agent_ids: [], quoted_message_id: null, created_at: Date.now(),
   } });
   const inbox = () => store.inbox('a', Number.MAX_SAFE_INTEGER, 100).messages;
-  return { root, config, store, harness, start, receive, inbox, opened, sent, recovered,
+  return { root, config, store, harness, start, receive, inbox, opened, sent,
     saves: () => saves, closes: () => closes,
-    failRecovery: () => { recoveryFails = true; },
     emit: (event: SessionEvent) => { for (const listener of listeners) listener(event); } };
 }
 
-test('shared scheduling delegates configuration and resumes opaque native references with ID-based recovery', async t => {
+test('shared scheduling resumes opaque native references without rechecking accepted inputs', async t => {
   const f = fixture(t); const { sessions, dispatcher } = f.start();
   const initial = await sessions.runtimeConfig('a');
   assert.equal(initial.harness, 'fixture'); assert.equal(initial.live, false);
@@ -130,16 +123,20 @@ test('shared scheduling delegates configuration and resumes opaque native refere
   assert.equal(f.saves(), 1, 'live changes do not go through saveConfig');
   f.receive('durable'); f.receive('queued'); dispatcher.start();
   await until(() => f.inbox().every(row => row.state === 'accepted'));
+  const accepted = f.inbox();
   dispatcher.stop(); await sessions.close(); await dispatcher.drain();
   assert.throws(() => f.opened[0].secrets.set('token', 'late'), /已关闭/);
-  assert.deepEqual(f.inbox().map(row => row.state), ['needs_recovery', 'accepted']);
-  assert.deepEqual(f.recovered[0].map(input => input.id), f.sent.map(input => input.id));
+  assert.deepEqual(f.inbox(), accepted);
 
   const restarted = f.start(); await restarted.sessions.reconcile('a'); restarted.dispatcher.start();
   assert.equal(f.opened[1].allowCreate, false);
   assert.deepEqual(f.opened[1].nativeRef, JSON.parse(original.native_ref_json!));
-  assert.equal(restarted.sessions.view('a').blocked, 'needs_recovery');
-  assert.equal(f.sent.length, 2, 'uncertain input must never be automatically replayed');
+  assert.equal(restarted.sessions.view('a').blocked, null);
+  assert.deepEqual(f.inbox(), accepted);
+  assert.equal(f.sent.length, 2, 'accepted input must never be automatically replayed');
+  f.receive('later'); restarted.dispatcher.wake('a');
+  await until(() => f.inbox()[0].state === 'accepted');
+  assert.equal(f.sent.length, 3);
   f.store.enable('a', false); await restarted.sessions.reconcile('a');
   await restarted.sessions.configure('a', { config: { flavour: 'three' } });
   assert.deepEqual(JSON.parse(f.store.session('a')!.config_json), { choice: 'three' });
@@ -147,7 +144,7 @@ test('shared scheduling delegates configuration and resumes opaque native refere
   assert.equal(f.store.session('a')!.native_ref_json, original.native_ref_json);
 });
 
-test('generic fatal events stop dispatch and unavailable recovery evidence cannot trigger a resend', async t => {
+test('generic fatal events stop dispatch without changing accepted inputs', async t => {
   const f = fixture(t); const { sessions, dispatcher } = f.start();
   await sessions.configure('a', { config: { flavour: 'one' } });
   f.store.add({ agent_id: 'b', name: 'b', username: 'b', token: 'unused', expires_at: Date.now() + 3600000 }, 'unknown', join(f.config.agent_root, 'b', 'workspace'));
@@ -155,10 +152,74 @@ test('generic fatal events stop dispatch and unavailable recovery evidence canno
   assert.equal(sessions.view('b').status, 'error'); assert.match(sessions.view('b').last_error!, /未注册/);
   await assert.rejects(sessions.configure('b', { config: { flavour: 'one' } }), /未注册/);
   f.receive('first'); dispatcher.start(); await until(() => f.inbox()[0].state === 'accepted');
-  f.failRecovery();
+  const closedBefore = f.closes();
   f.emit({ type: 'error', fatal: true, text: 'fixture disconnected' });
-  await until(() => f.closes() > 0 && f.inbox()[0].state === 'needs_recovery');
+  await until(() => f.closes() > closedBefore && sessions.view('a').status === 'error');
+  assert.equal(f.inbox()[0].state, 'accepted');
   assert.equal(sessions.view('a').status, 'error'); assert.equal(sessions.current('a'), undefined);
   f.receive('later'); dispatcher.wake('a');
   assert.equal(f.inbox()[0].state, 'pending'); assert.equal(f.sent.length, 1);
+});
+
+test('interrupted sending is accepted before dispatch, preserving receipts and history protection', async t => {
+  for (const disposition of [null, 'queued'] as const) await t.test(String(disposition), async t => {
+    const f = fixture(t); const { sessions, dispatcher } = f.start();
+    f.receive('interrupted');
+    const id = Number(f.inbox()[0].id);
+    assert(f.store.claim(id));
+    f.store.db.prepare('UPDATE inbox SET receipt_disposition=? WHERE id=?').run(disposition, id);
+    f.receive('later');
+    await sessions.reconcile('a');
+    assert.equal(sessions.view('a').status, 'unconfigured');
+    assert.equal(f.inbox()[1].state, 'sending', 'failed startup leaves the interrupted row alone');
+    sessions.onReady = agentId => {
+      const row = f.inbox()[1];
+      assert.equal(row.state, 'accepted');
+      assert.equal(row.receipt_disposition, disposition);
+      assert.match(String(row.last_error), /启动时已按已接收处理.*可能未被处理/);
+      assert.equal(f.store.hasHistory('a'), true);
+      dispatcher.wake(agentId);
+    };
+    await sessions.configure('a', { config: { flavour: 'one' } });
+    await until(() => f.inbox().every(row => row.state === 'accepted'));
+    assert.equal(f.opened[0].allowCreate, false);
+    assert.deepEqual(f.sent.map(input => input.id), [Number(f.inbox()[0].id)]);
+    f.store.enable('a', false); await sessions.reconcile('a');
+    await assert.rejects(sessions.resolveInput(f.store.session('a')!.session_id, id, 'retry'), /不处于拒绝状态/);
+  });
+});
+
+test('unknown send failures and mismatched receipts are accepted without resending after restart', async t => {
+  for (const failure of [new InputError('unknown', 'RPC timed out'), new Error('transport failed'), 'mismatched receipt']) {
+    await t.test(String(failure), async t => {
+      const f = fixture(t); const { sessions, dispatcher } = f.start();
+      const createSession = f.harness.createSession.bind(f.harness);
+      const mocked = t.mock.method(f.harness, 'createSession', (options: OpenConfig) => ({
+        ...createSession(options),
+        async sendInput(input: Input) {
+          f.sent.push(input);
+          if (failure instanceof Error) throw failure;
+          return { inputId: input.id + 1, disposition: 'started' as const };
+        },
+      }));
+      await sessions.configure('a', { config: { flavour: 'one' } });
+      f.receive('uncertain'); f.receive('later'); dispatcher.start();
+      await until(() => sessions.view('a').status === 'error' && f.closes() > 0);
+      const row = f.inbox()[1];
+      assert.equal(row.state, 'accepted');
+      assert.equal(row.receipt_disposition, null);
+      assert.match(String(row.last_error), /发送结果未知.*已按已接收处理.*可能未被处理/);
+      assert.equal(f.store.hasHistory('a'), true);
+      assert.equal(f.inbox()[0].state, 'pending');
+      assert.equal(f.sent.length, 1);
+      assert.equal(f.store.agent('a')!.enabled, 1);
+      assert.equal(sessions.view('a').blocked, null);
+      mocked.mock.restore();
+      f.store.enable('a', false); await sessions.reconcile('a');
+      f.store.enable('a', true); await sessions.reconcile('a');
+      await until(() => f.inbox().every(item => item.state === 'accepted'));
+      assert.equal(f.sent.length, 2);
+      assert.deepEqual(f.inbox()[1], row);
+    });
+  }
 });

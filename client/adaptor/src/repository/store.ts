@@ -34,6 +34,8 @@ export class Store {
       this.db.prepare('SELECT agent_id,name,username,token,credential_expires_at,enabled,created_at,updated_at FROM agents LIMIT 0').all();
       this.db.prepare('SELECT provider_id,base_url,api,models_json,auth_json,created_at,updated_at FROM provider_credentials LIMIT 0').all();
       this.db.prepare('SELECT id,agent_id,message_id,channel_id,message_json,state,received_at,receipt_disposition,last_error FROM inbox LIMIT 0').all();
+      const inboxSchema = this.db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='inbox'").get();
+      if (String(inboxSchema?.sql).includes('needs_recovery')) throw new Error('legacy inbox state');
       this.db.prepare('SELECT session_id,agent_id,harness,cwd,config_json,system_prompt,native_ref_json,updated_at FROM main_session LIMIT 0').all();
       const columns = this.db.prepare('PRAGMA table_info(main_session)').all() as { name: string }[];
       if (columns.some(column => column.name === 'auth_json')) throw new Error('legacy auth_json column');
@@ -197,22 +199,17 @@ export class Store {
     return this.db.prepare("UPDATE inbox SET state=?,receipt_disposition=COALESCE(?,receipt_disposition),last_error=? WHERE id=? AND state='sending'")
       .run(state, disposition, error, id).changes > 0;
   }
-  recoverable(agentId: string): InboxRow[] {
-    return this.db.prepare(`SELECT * FROM inbox WHERE agent_id=? AND (state IN ('sending','needs_recovery')
-      OR (state='accepted' AND receipt_disposition IN ('started','queued'))) ORDER BY id`).all(agentId) as unknown as InboxRow[];
-  }
-  recovery(id: number, persisted: boolean, reason: string) {
-    this.db.prepare(`UPDATE inbox SET state=?,last_error=? WHERE id=?
-      AND (state IN ('sending','needs_recovery') OR (state='accepted' AND receipt_disposition IN ('started','queued')))`)
-      .run(persisted ? 'accepted' : 'needs_recovery', persisted ? null : reason, id);
+  acceptInterrupted(agentId: string) {
+    this.db.prepare("UPDATE inbox SET state='accepted',last_error=? WHERE agent_id=? AND state='sending'")
+      .run('上次发送结果未知，启动时已按已接收处理，可能未被处理', agentId);
   }
   hasHistory(agentId: string) {
-    return !!this.db.prepare(`SELECT 1 FROM inbox WHERE agent_id=? AND (state IN ('sending','needs_recovery')
+    return !!this.db.prepare(`SELECT 1 FROM inbox WHERE agent_id=? AND (state='sending'
       OR (state='accepted' AND (receipt_disposition IS NULL OR receipt_disposition<>'handled'))) LIMIT 1`).get(agentId);
   }
   resolveInput(agentId: string, id: number, action: 'retry' | 'accepted') {
     return this.db.prepare(`UPDATE inbox SET state=?,receipt_disposition=NULL,last_error=NULL
-      WHERE agent_id=? AND id=? AND state IN ('rejected','needs_recovery')`)
+      WHERE agent_id=? AND id=? AND state='rejected'`)
       .run(action === 'retry' ? 'pending' : 'accepted', agentId, id).changes > 0;
   }
 
