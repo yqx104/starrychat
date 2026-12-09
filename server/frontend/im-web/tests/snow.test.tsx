@@ -73,8 +73,12 @@ describe('theme architecture and winter snow composer effect', () => {
     expect(readThemePreference()).toBe('winter');
 
     window.localStorage.removeItem(LEGACY_SKIN_STORAGE_KEY);
-    window.localStorage.setItem(THEME_STORAGE_KEY, 'light');
+    window.localStorage.setItem(THEME_STORAGE_KEY, 'autumn');
     expect(readThemePreference()).toBe('dark');
+
+    // Implemented light theme restores cleanly
+    window.localStorage.setItem(THEME_STORAGE_KEY, 'light');
+    expect(readThemePreference()).toBe('light');
   });
 
   it('keeps the same snowfall band and density when a multiline editor grows', () => {
@@ -267,27 +271,39 @@ describe('theme architecture and winter snow composer effect', () => {
     ]);
 
     // Reserved themes are disabled and marked 即将推出
-    for (const reservedName of ['明亮', '春日', '夏日', '秋日']) {
+    for (const reservedName of ['春日', '夏日', '秋日']) {
       const reservedCard = screen.getByRole('radio', { name: reservedName });
       expect((reservedCard as HTMLButtonElement).disabled).toBe(true);
       expect(reservedCard.getAttribute('aria-checked')).toBe('false');
       expect(within(reservedCard).getByText('即将推出')).toBeTruthy();
     }
 
+    const lightRadio = screen.getByRole('radio', { name: '明亮' });
     const darkRadio = screen.getByRole('radio', { name: '暗色' });
     const winterRadio = screen.getByRole('radio', { name: '冬日' });
+    expect((lightRadio as HTMLButtonElement).disabled).toBe(false);
+    expect(lightRadio.getAttribute('aria-checked')).toBe('false');
     expect(darkRadio.getAttribute('aria-checked')).toBe('true');
     expect(winterRadio.getAttribute('aria-checked')).toBe('false');
 
+    // Switch to 明亮 (light mode)
+    await user.click(lightRadio);
+    expect(lightRadio.getAttribute('aria-checked')).toBe('true');
+    expect(darkRadio.getAttribute('aria-checked')).toBe('false');
+    expect(document.documentElement.dataset.theme).toBe('light');
+    expect(document.documentElement.style.colorScheme).toBe('light');
+    expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe('light');
+
     // Clicking a reserved theme keeps current selection unchanged
     await user.click(screen.getByRole('radio', { name: '春日' }));
-    expect(document.documentElement.dataset.theme).toBe('dark');
+    expect(document.documentElement.dataset.theme).toBe('light');
 
     // Choose 冬日
     await user.click(winterRadio);
     expect(winterRadio.getAttribute('aria-checked')).toBe('true');
-    expect(darkRadio.getAttribute('aria-checked')).toBe('false');
+    expect(lightRadio.getAttribute('aria-checked')).toBe('false');
     expect(document.documentElement.dataset.theme).toBe('winter');
+    expect(document.documentElement.style.colorScheme).toBe('dark');
     expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe('winter');
 
     // Return to workspace and verify draft + Winter theme are active

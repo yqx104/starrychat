@@ -1,29 +1,197 @@
-/* Light Theme — Preview Placeholder (Theme tokens reserved for implementation) */
+/* Light Theme — Crisp Architectural White & Porcelain Surfaces */
+[data-theme="light"] {
+  color-scheme: light;
+
+  /* Surface Hierarchy */
+  --bg-rail: #f1f3f6;
+  --bg-sidebar: #f6f7f9;
+  --bg-canvas: #fcfcfd;
+  --bg-surface: #ffffff;
+  --bg-surface-raised: #f8f9fb;
+  --bg-surface-elevated: #ffffff;
+  --bg-surface-hover: #f1f3f7;
+  --bg-hover: rgba(15, 23, 42, 0.042);
+  --bg-active: rgba(15, 23, 42, 0.075);
+  --bg-glass: rgba(255, 255, 255, 0.86);
+  --bg-header-glass: rgba(252, 252, 253, 0.88);
+  --bg-footer-bar: rgba(241, 243, 246, 0.65);
+  --bg-inset: #f5f6f9;
+  --bg-tooltip: #ffffff;
+  --bg-backdrop: rgba(15, 23, 42, 0.28);
+  --bg-backdrop-soft: rgba(15, 23, 42, 0.18);
+
+  /* Surface Gradients & Ambient Glows */
+  --bg-banner: linear-gradient(90deg, #f3f4f7 0%, #eceef3 50%, #f3f4f7 100%);
+  --bg-surface-gradient: linear-gradient(180deg, #ffffff 0%, #fafbfc 100%);
+  --bg-modal-gradient: linear-gradient(180deg, #ffffff 0%, #fcfcfd 100%);
+  --bg-active-gradient: linear-gradient(180deg, #ffffff 0%, #fcfcfd 100%);
+  --bg-selected-card: linear-gradient(180deg, #ffffff 0%, #fafbfc 100%);
+  --bg-emblem: linear-gradient(180deg, #ffffff 0%, #f4f5f8 100%);
+  --bg-ambient-glow: rgba(15, 23, 42, 0.018);
+  --bg-ambient-glow-strong: rgba(15, 23, 42, 0.032);
+  --bg-auth-glow: rgba(15, 23, 42, 0.035);
+  --bg-auth-dots: rgba(15, 23, 42, 0.065);
+
+  /* Interactive Controls & Feedback */
+  --bg-control: #f7f8fa;
+  --bg-control-hover: #ffffff;
+  --bg-control-active: #eef0f5;
+  --bg-disabled: #e8eaef;
+  --text-disabled: #9ca3b0;
+  --bg-send-disabled: #eceef2;
+  --bg-checkbox: #ffffff;
+  --scrollbar-thumb: rgba(15, 23, 42, 0.16);
+  --skeleton-base: rgba(15, 23, 42, 0.045);
+  --skeleton-shine: rgba(15, 23, 42, 0.085);
+
+  /* Text Tokens (WCAG AA+ on white & porcelain surfaces) */
+  --text-strong: #090a0d;
+  --text-primary: #14161c;
+  --text-secondary: #4b515e;
+  --text-muted: #6d7483;
+
+  /* Borders, Hairlines & Focus Rings */
+  --line-subtle: rgba(15, 23, 42, 0.065);
+  --border-default: rgba(15, 23, 42, 0.1);
+  --border-elevated: rgba(15, 23, 42, 0.12);
+  --border-strong: rgba(15, 23, 42, 0.17);
+  --border-focus: rgba(15, 23, 42, 0.34);
+  --border-selected: #181a20;
+  --ring-focus: rgba(15, 23, 42, 0.06);
+  --ring-selected: rgba(24, 26, 32, 0.14);
+  --outline-focus: rgba(24, 26, 32, 0.45);
+  --highlight-top: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --highlight-top-strong: inset 0 1px 0 rgba(255, 255, 255, 0.95);
+
+  /* Primary Accent (Crisp Graphite Ink on White) */
+  --accent: #181a20;
+  --accent-hover: #2a2d37;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(24, 26, 32, 0.055);
+  --accent-soft-strong: rgba(24, 26, 32, 0.095);
+  --accent-text: #14161c;
+  --accent-border: rgba(24, 26, 32, 0.22);
+  --spinner-track: rgba(24, 26, 32, 0.12);
+  --spinner-track-on-accent: rgba(255, 255, 255, 0.28);
+
+  /* Secondary / Warm Accent (Mentions, Quotes, Links, Highlights) */
+  --warm-accent: #b7791f;
+  --warm-soft: rgba(183, 121, 31, 0.085);
+  --warm-soft-strong: rgba(183, 121, 31, 0.16);
+  --warm-border: rgba(183, 121, 31, 0.24);
+  --warm-border-strong: rgba(183, 121, 31, 0.42);
+  --warm-text: #8f590c;
+  --warm-text-hover: #6e4206;
+  --selection-bg: rgba(24, 26, 32, 0.12);
+  --selection-fg: #090a0d;
+  --search-hit-bg: rgba(234, 179, 8, 0.26);
+  --search-hit-fg: #422006;
+
+  /* Semantic Status */
+  --danger: #dc2626;
+  --danger-soft: rgba(220, 38, 38, 0.06);
+  --danger-bg: rgba(220, 38, 38, 0.085);
+  --danger-bg-hover: rgba(220, 38, 38, 0.145);
+  --danger-border: rgba(220, 38, 38, 0.22);
+  --danger-border-hover: rgba(220, 38, 38, 0.38);
+  --danger-text: #b91c1c;
+  --danger-text-hover: #991b1b;
+  --success: #15803d;
+  --warning-text: #a16207;
+
+  /* Chat Messages, Code & Composer */
+  --bubble-bg: #ffffff;
+  --bubble-border: rgba(15, 23, 42, 0.085);
+  --bubble-shadow: 0 1px 2px rgba(15, 23, 42, 0.03), 0 4px 12px rgba(15, 23, 42, 0.035);
+  --bubble-own-bg: linear-gradient(160deg, #eff2f6 0%, #e7ebf2 100%);
+  --bubble-own-border: rgba(15, 23, 42, 0.1);
+  --bubble-own-text: var(--text-primary);
+  --bubble-own-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.75), 0 2px 8px rgba(15, 23, 42, 0.04);
+  --action-pill-bg: #ffffff;
+  --action-pill-border: rgba(15, 23, 42, 0.11);
+  --action-pill-text: #4b515e;
+  --code-inline-bg: rgba(15, 23, 42, 0.055);
+  --code-inline-border: rgba(15, 23, 42, 0.085);
+  --code-text: #1e293b;
+  --code-block-bg: #f6f8fa;
+  --code-toolbar-bg: rgba(15, 23, 42, 0.03);
+  --table-head-bg: #f6f8fa;
+  --table-stripe-bg: rgba(15, 23, 42, 0.02);
+  --quote-bg: rgba(15, 23, 42, 0.035);
+  --quote-hover-bg: rgba(183, 121, 31, 0.09);
+  --quote-draft-bg: rgba(183, 121, 31, 0.065);
+  --composer-bg: #ffffff;
+  --composer-focus-bg: #ffffff;
+  --composer-focus-border: rgba(15, 23, 42, 0.24);
+  --composer-shadow: 0 1px 3px rgba(15, 23, 42, 0.04), 0 8px 24px rgba(15, 23, 42, 0.055);
+  --composer-focus-shadow: 0 0 0 3px rgba(15, 23, 42, 0.05), 0 12px 32px rgba(15, 23, 42, 0.085);
+
+  /* Brand Mark & Avatars */
+  --brand-bg: linear-gradient(145deg, #24262d 0%, #111216 100%);
+  --brand-border: rgba(15, 23, 42, 0.14);
+  --brand-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 4px 12px rgba(15, 23, 42, 0.14);
+  --avatar-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --avatar-graphite-bg: linear-gradient(145deg, #f3f4f7 0%, #e6e8ee 100%);
+  --avatar-graphite-fg: #272a34;
+  --avatar-graphite-border: rgba(39, 42, 52, 0.12);
+  --avatar-champagne-bg: linear-gradient(145deg, #fbf4e6 0%, #f3e6cc 100%);
+  --avatar-champagne-fg: #7c5211;
+  --avatar-champagne-border: rgba(168, 118, 38, 0.2);
+  --avatar-jade-bg: linear-gradient(145deg, #eaf7f1 0%, #d7efe5 100%);
+  --avatar-jade-fg: #145a43;
+  --avatar-jade-border: rgba(25, 122, 89, 0.18);
+  --avatar-bronze-bg: linear-gradient(145deg, #fbf0e9 0%, #f3dfd2 100%);
+  --avatar-bronze-fg: #823e1a;
+  --avatar-bronze-border: rgba(176, 94, 48, 0.18);
+  --avatar-burgundy-bg: linear-gradient(145deg, #fbeff3 0%, #f3dce4 100%);
+  --avatar-burgundy-fg: #832443;
+  --avatar-burgundy-border: rgba(176, 62, 99, 0.18);
+  --avatar-ash-bg: linear-gradient(145deg, #eef2f6 0%, #e1e7ef 100%);
+  --avatar-ash-fg: #334155;
+  --avatar-ash-border: rgba(51, 65, 85, 0.14);
+  --avatar-group-bg: linear-gradient(145deg, #f1f3f8 0%, #e4e8f0 100%);
+  --avatar-group-fg: #2d3342;
+  --avatar-group-border: rgba(45, 51, 66, 0.13);
+
+  /* Shadows */
+  --shadow-sm: 0 2px 8px rgba(15, 23, 42, 0.07), 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.09), 0 2px 6px rgba(15, 23, 42, 0.04);
+  --shadow-lg: 0 20px 48px rgba(15, 23, 42, 0.13), 0 4px 12px rgba(15, 23, 42, 0.05);
+  --shadow-active-item: 0 0 0 1px rgba(15, 23, 42, 0.065), 0 2px 6px rgba(15, 23, 42, 0.04);
+  --shadow-card: 0 1px 3px rgba(15, 23, 42, 0.035), 0 6px 16px rgba(15, 23, 42, 0.035);
+  --shadow-card-selected: 0 0 0 1px var(--ring-selected), 0 10px 26px rgba(15, 23, 42, 0.09);
+  --shadow-primary-btn: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 2px 8px rgba(15, 23, 42, 0.16);
+  --shadow-primary-btn-hover:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 4px 14px rgba(15, 23, 42, 0.22);
+  --shadow-drawer: -12px 0 36px rgba(15, 23, 42, 0.1);
+}
+
+/* Settings Card Miniature Preview */
 .skin-preview--light {
-  background: linear-gradient(180deg, #f6f6f9 0%, #ececf1 100%);
+  background: linear-gradient(180deg, #f8f9fb 0%, #eef0f5 100%);
 }
 
 .skin-preview--light .skin-mock-bubble--left {
   background: #ffffff;
-  border-color: rgba(16, 18, 27, 0.08);
-  box-shadow: 0 1px 3px rgba(16, 18, 27, 0.05);
+  border-color: rgba(15, 23, 42, 0.08);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
 }
 
 .skin-preview--light .skin-mock-bubble--right {
-  background: #dfe1e8;
-  border-color: rgba(16, 18, 27, 0.1);
+  background: #e4e8f0;
+  border-color: rgba(15, 23, 42, 0.1);
 }
 
 .skin-mock-composer--light {
   background: #ffffff;
-  border-color: rgba(16, 18, 27, 0.12);
-  box-shadow: 0 4px 12px rgba(16, 18, 27, 0.06);
+  border-color: rgba(15, 23, 42, 0.12);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06);
 }
 
 .skin-mock-composer--light .skin-mock-line {
-  background: rgba(16, 18, 27, 0.16);
+  background: rgba(15, 23, 42, 0.16);
 }
 
 .skin-mock-composer--light .skin-mock-send {
-  background: #18181d;
+  background: #181a20;
 }
