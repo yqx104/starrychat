@@ -1,0 +1,29 @@
+/* Light Theme — Preview Placeholder (Theme tokens reserved for implementation) */
+.skin-preview--light {
+  background: linear-gradient(180deg, #f6f6f9 0%, #ececf1 100%);
+}
+
+.skin-preview--light .skin-mock-bubble--left {
+  background: #ffffff;
+  border-color: rgba(16, 18, 27, 0.08);
+  box-shadow: 0 1px 3px rgba(16, 18, 27, 0.05);
+}
+
+.skin-preview--light .skin-mock-bubble--right {
+  background: #dfe1e8;
+  border-color: rgba(16, 18, 27, 0.1);
+}
+
+.skin-mock-composer--light {
+  background: #ffffff;
+  border-color: rgba(16, 18, 27, 0.12);
+  box-shadow: 0 4px 12px rgba(16, 18, 27, 0.06);
+}
+
+.skin-mock-composer--light .skin-mock-line {
+  background: rgba(16, 18, 27, 0.16);
+}
+
+.skin-mock-composer--light .skin-mock-send {
+  background: #18181d;
+}

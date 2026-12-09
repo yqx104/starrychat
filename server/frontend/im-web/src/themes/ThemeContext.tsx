@@ -12,6 +12,7 @@ import {
   applyThemeToDocument,
   DEFAULT_THEME_ID,
   getTheme,
+  isSelectableThemeId,
   readThemePreference,
   THEMES,
   writeThemePreference,
@@ -42,9 +43,12 @@ export function ThemeProvider({
   children: ReactNode;
   initialThemeId?: ThemeId;
 }) {
-  const [themeId, setThemeIdState] = useState<ThemeId>(
-    () => initialThemeId ?? readThemePreference(),
-  );
+  const [themeId, setThemeIdState] = useState<ThemeId>(() => {
+    if (initialThemeId !== undefined) {
+      return getTheme(initialThemeId).id;
+    }
+    return readThemePreference();
+  });
   const theme = getTheme(themeId);
 
   useLayoutEffect(() => {
@@ -53,6 +57,7 @@ export function ThemeProvider({
 
   const setThemeId = useCallback(
     (next: ThemeId) => {
+      if (!isSelectableThemeId(next)) return;
       setThemeIdState((prev) => {
         if (next !== prev) {
           getTheme(next).onActivate?.();

@@ -1,0 +1,22 @@
+/* Autumn Theme — Preview Placeholder (Theme tokens & effects reserved for implementation) */
+.skin-preview--autumn {
+  background:
+    radial-gradient(175px 95px at 80% 18%, rgba(236, 162, 88, 0.15), transparent 72%),
+    radial-gradient(170px 90px at 20% 86%, rgba(214, 112, 76, 0.11), transparent 75%), #0b0806;
+}
+
+.skin-preview--autumn .skin-mock-bubble--right {
+  background: rgba(224, 152, 88, 0.15);
+  border-color: rgba(238, 174, 108, 0.22);
+}
+
+.skin-mock-composer--autumn {
+  border-color: rgba(234, 168, 104, 0.23);
+  box-shadow:
+    inset 0 0 12px rgba(236, 164, 92, 0.09),
+    0 6px 18px rgba(0, 0, 0, 0.42);
+}
+
+.skin-mock-composer--autumn .skin-mock-send {
+  background: #ebd0a7;
+}

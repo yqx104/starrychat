@@ -1,0 +1,22 @@
+/* Summer Theme — Preview Placeholder (Theme tokens & effects reserved for implementation) */
+.skin-preview--summer {
+  background:
+    radial-gradient(180px 95px at 78% 16%, rgba(88, 204, 232, 0.14), transparent 72%),
+    radial-gradient(170px 90px at 24% 86%, rgba(110, 228, 198, 0.1), transparent 75%), #06090c;
+}
+
+.skin-preview--summer .skin-mock-bubble--right {
+  background: rgba(96, 202, 228, 0.14);
+  border-color: rgba(118, 216, 240, 0.22);
+}
+
+.skin-mock-composer--summer {
+  border-color: rgba(116, 214, 238, 0.22);
+  box-shadow:
+    inset 0 0 12px rgba(104, 210, 236, 0.09),
+    0 6px 18px rgba(0, 0, 0, 0.42);
+}
+
+.skin-mock-composer--summer .skin-mock-send {
+  background: #aee6f4;
+}

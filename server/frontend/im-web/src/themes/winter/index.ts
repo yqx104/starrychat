@@ -21,15 +21,11 @@ const WinterComposerSurfaceEffect = lazy(() =>
 
 export const winterTheme: ThemeDefinition<'winter'> = {
   id: 'winter',
-  name: '冬日限定',
-  description: '输入框上方局部星点落雪、边框积雪与冰晶结霜，打字时积雪会随按键轻快弹起。',
+  name: '冬日',
+  description: '输入框上方局部星点落雪、边框积雪与冰晶结霜，打字时积雪随按键轻快弹起。',
+  category: 'seasons',
   colorScheme: 'dark',
   themeColor: '#050506',
-  tag: {
-    label: '限定',
-    icon: 'snowflake',
-    variant: 'winter',
-  },
   Preview: WinterThemePreview,
   ComposerStageEffect: WinterComposerStageEffect,
   ComposerSurfaceEffect: WinterComposerSurfaceEffect,

@@ -3,6 +3,9 @@ import type { IconName } from '../components/Icon';
 
 export type ThemeColorScheme = 'dark' | 'light';
 
+/** Display-only grouping in Settings; all themes remain peer top-level themes. */
+export type ThemeCategory = 'default' | 'seasons';
+
 export type ComposerInteractionKind = 'type' | 'send';
 
 export interface ComposerEffectHandle {
@@ -30,6 +33,10 @@ export interface ThemeDefinition<Id extends string = string> {
   id: Id;
   name: string;
   description: string;
+  /** Display category used to group theme cards into rows in Settings. */
+  category: ThemeCategory;
+  /** Whether the theme is implemented and selectable. Defaults to `true`. */
+  available?: boolean;
   /** Color scheme hint for native browser chrome (scrollbars, form controls). */
   colorScheme: ThemeColorScheme;
   /** Browser address / status bar color (`<meta name="theme-color">`). */

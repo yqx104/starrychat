@@ -55,17 +55,26 @@ describe('theme architecture and winter snow composer effect', () => {
     delete document.documentElement.dataset.theme;
   });
 
-  it('migrates legacy starrychat.skin preference and falls back to default for unknown values', () => {
-    expect(readThemePreference()).toBe('none');
+  it('migrates legacy preferences and falls back to dark for unknown or unimplemented themes', () => {
+    expect(readThemePreference()).toBe('dark');
+
+    window.localStorage.setItem(THEME_STORAGE_KEY, 'none');
+    expect(readThemePreference()).toBe('dark');
 
     window.localStorage.setItem(LEGACY_SKIN_STORAGE_KEY, 'winter');
+    window.localStorage.removeItem(THEME_STORAGE_KEY);
     expect(readThemePreference()).toBe('winter');
 
     window.localStorage.setItem(THEME_STORAGE_KEY, 'non-existent-theme');
     expect(readThemePreference()).toBe('winter');
 
+    // Reserved unimplemented themes must not activate prematurely
+    window.localStorage.setItem(THEME_STORAGE_KEY, 'spring');
+    expect(readThemePreference()).toBe('winter');
+
     window.localStorage.removeItem(LEGACY_SKIN_STORAGE_KEY);
-    expect(readThemePreference()).toBe('none');
+    window.localStorage.setItem(THEME_STORAGE_KEY, 'light');
+    expect(readThemePreference()).toBe('dark');
   });
 
   it('keeps the same snowfall band and density when a multiline editor grows', () => {
@@ -204,7 +213,7 @@ describe('theme architecture and winter snow composer effect', () => {
     await waitFor(() => expect(onInteraction).toHaveBeenCalledWith('send'));
   });
 
-  it('renders all registered themes in Settings, updates root data-theme, and switches between 无皮肤 and 冬日限定', async () => {
+  it('renders two peer theme rows in Settings (默认主题: 明/暗, 四季主题: 春/夏/秋/冬), disables reserved slots, and switches active themes', async () => {
     vi.spyOn(api, 'me').mockResolvedValue(people[0]);
     vi.spyOn(api, 'participants').mockResolvedValue(people);
     vi.spyOn(api, 'conversations').mockResolvedValue([direct]);
@@ -216,8 +225,8 @@ describe('theme architecture and winter snow composer effect', () => {
     render(<App />);
 
     const input = await screen.findByRole('textbox', { name: '消息内容' });
-    // Default is 无皮肤
-    expect(document.documentElement.dataset.theme).toBe('none');
+    // Default is 暗色 (dark)
+    expect(document.documentElement.dataset.theme).toBe('dark');
     expect(document.querySelector('.chat-snow-canvas')).toBeNull();
     expect(document.querySelector('.composer-frost')).toBeNull();
 
@@ -235,25 +244,53 @@ describe('theme architecture and winter snow composer effect', () => {
 
     const settingsNav = screen.getByRole('navigation', { name: '设置菜单' });
     const navButtons = within(settingsNav).getAllByRole('button');
-    expect(navButtons[0].textContent).toBe('皮肤');
+    expect(navButtons[0].textContent).toBe('主题');
     expect(navButtons[0].getAttribute('aria-current')).toBe('page');
 
     const radios = screen.getAllByRole('radio');
     expect(radios).toHaveLength(THEMES.length);
+    expect(THEMES).toHaveLength(6);
 
-    const noneRadio = screen.getByRole('radio', { name: '无皮肤' });
-    const winterRadio = screen.getByRole('radio', { name: '冬日限定' });
-    expect(noneRadio.getAttribute('aria-checked')).toBe('true');
+    // Row 1: 默认主题 (明亮, 暗色)
+    const defaultSection = screen.getByRole('region', { name: '默认主题' });
+    const defaultRadios = within(defaultSection).getAllByRole('radio');
+    expect(defaultRadios.map((el) => el.getAttribute('aria-label'))).toEqual(['明亮', '暗色']);
+
+    // Row 2: 四季主题 (春日, 夏日, 秋日, 冬日)
+    const seasonsSection = screen.getByRole('region', { name: '四季主题' });
+    const seasonsRadios = within(seasonsSection).getAllByRole('radio');
+    expect(seasonsRadios.map((el) => el.getAttribute('aria-label'))).toEqual([
+      '春日',
+      '夏日',
+      '秋日',
+      '冬日',
+    ]);
+
+    // Reserved themes are disabled and marked 即将推出
+    for (const reservedName of ['明亮', '春日', '夏日', '秋日']) {
+      const reservedCard = screen.getByRole('radio', { name: reservedName });
+      expect((reservedCard as HTMLButtonElement).disabled).toBe(true);
+      expect(reservedCard.getAttribute('aria-checked')).toBe('false');
+      expect(within(reservedCard).getByText('即将推出')).toBeTruthy();
+    }
+
+    const darkRadio = screen.getByRole('radio', { name: '暗色' });
+    const winterRadio = screen.getByRole('radio', { name: '冬日' });
+    expect(darkRadio.getAttribute('aria-checked')).toBe('true');
     expect(winterRadio.getAttribute('aria-checked')).toBe('false');
 
-    // Choose 冬日限定
+    // Clicking a reserved theme keeps current selection unchanged
+    await user.click(screen.getByRole('radio', { name: '春日' }));
+    expect(document.documentElement.dataset.theme).toBe('dark');
+
+    // Choose 冬日
     await user.click(winterRadio);
     expect(winterRadio.getAttribute('aria-checked')).toBe('true');
-    expect(noneRadio.getAttribute('aria-checked')).toBe('false');
+    expect(darkRadio.getAttribute('aria-checked')).toBe('false');
     expect(document.documentElement.dataset.theme).toBe('winter');
     expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe('winter');
 
-    // Return to workspace and verify draft + Winter Limited skin are active
+    // Return to workspace and verify draft + Winter theme are active
     await user.click(screen.getByRole('button', { name: '返回对话' }));
     expect(document.querySelector('.settings-screen')).toBeNull();
     expect(document.querySelector('.workspace-layout')).toBeTruthy();
@@ -266,11 +303,11 @@ describe('theme architecture and winter snow composer effect', () => {
       expect(stage?.querySelector('.composer-frost')).toBeTruthy();
     });
 
-    // Re-open Settings, switch back to 无皮肤, and press Escape to return
+    // Re-open Settings, switch back to 暗色, and press Escape to return
     await user.click(screen.getByRole('button', { name: '设置' }));
-    await user.click(screen.getByRole('radio', { name: '无皮肤' }));
-    expect(document.documentElement.dataset.theme).toBe('none');
-    expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe('none');
+    await user.click(screen.getByRole('radio', { name: '暗色' }));
+    expect(document.documentElement.dataset.theme).toBe('dark');
+    expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe('dark');
     await user.keyboard('{Escape}');
 
     expect(document.querySelector('.chat-snow-canvas')).toBeNull();

@@ -1,0 +1,22 @@
+/* Spring Theme — Preview Placeholder (Theme tokens & effects reserved for implementation) */
+.skin-preview--spring {
+  background:
+    radial-gradient(170px 90px at 82% 18%, rgba(244, 178, 198, 0.14), transparent 72%),
+    radial-gradient(180px 95px at 22% 88%, rgba(142, 222, 178, 0.11), transparent 75%), #080a09;
+}
+
+.skin-preview--spring .skin-mock-bubble--right {
+  background: rgba(154, 214, 180, 0.14);
+  border-color: rgba(168, 228, 194, 0.2);
+}
+
+.skin-mock-composer--spring {
+  border-color: rgba(240, 186, 204, 0.22);
+  box-shadow:
+    inset 0 0 12px rgba(244, 184, 204, 0.08),
+    0 6px 18px rgba(0, 0, 0, 0.42);
+}
+
+.skin-mock-composer--spring .skin-mock-send {
+  background: #e9c4d1;
+}
