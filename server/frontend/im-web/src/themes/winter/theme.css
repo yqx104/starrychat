@@ -1,20 +1,123 @@
-/* Winter Limited Theme — Composer Frosted Trim & Localized Snow */
+/* Winter Theme — Oil-Painted Snowfield Backdrop, Left Cabin & Frosted Composer */
+.winter-backdrop {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  overflow: hidden;
+  background: #070709;
+}
+
+.winter-backdrop-art {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  background-repeat: no-repeat;
+  background-position: left bottom;
+  background-size: 100% 100%;
+  opacity: 0.42;
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    rgba(0, 0, 0, 0.34) 26%,
+    rgba(0, 0, 0, 0.82) 54%,
+    #000 82%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    rgba(0, 0, 0, 0.34) 26%,
+    rgba(0, 0, 0, 0.82) 54%,
+    #000 82%
+  );
+}
+
+.winter-backdrop-fx {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 2;
+}
+
+/* Unified full-width snowfield across left navigation/sidebar and chat stage */
+[data-theme="winter"] body {
+  background: #070709;
+}
+
+[data-theme="winter"] .workspace {
+  position: relative;
+  z-index: 1;
+  background: transparent;
+}
+
+[data-theme="winter"] .workspace-content,
+[data-theme="winter"] .chat-area,
+[data-theme="winter"] .chat-placeholder {
+  background: transparent;
+}
+
+[data-theme="winter"] .navigation {
+  background: transparent;
+  border-right-color: rgba(216, 232, 251, 0.065);
+}
+
+[data-theme="winter"] .app-rail {
+  background: linear-gradient(
+    180deg,
+    rgba(5, 5, 6, 0.9) 0%,
+    rgba(5, 5, 6, 0.44) 48%,
+    rgba(5, 5, 6, 0.06) 100%
+  );
+  border-right-color: rgba(216, 232, 251, 0.055);
+}
+
+[data-theme="winter"] .directory-panel {
+  background: linear-gradient(
+    180deg,
+    rgba(10, 10, 12, 0.88) 0%,
+    rgba(10, 10, 12, 0.38) 48%,
+    rgba(10, 10, 12, 0.04) 100%
+  );
+}
+
+[data-theme="winter"] .directory-profile {
+  background: rgba(7, 9, 13, 0.24);
+  backdrop-filter: blur(4px);
+  border-top-color: rgba(216, 232, 251, 0.075);
+}
+
+[data-theme="winter"] .detail-panel {
+  background: linear-gradient(180deg, rgba(10, 10, 13, 0.9) 0%, rgba(10, 11, 15, 0.72) 100%);
+  backdrop-filter: blur(12px);
+}
+
+[data-theme="winter"] .settings-screen,
+[data-theme="winter"] .auth-screen,
+[data-theme="winter"] .connection-screen {
+  position: relative;
+  z-index: 3;
+}
+
+/* Composer Frosted Trim & Localized Snow */
 [data-theme="winter"] .composer {
   border-color: rgba(217, 231, 248, 0.23);
   border-radius: 20px;
   background:
-    radial-gradient(ellipse 230px 120px at 100% 0%, rgba(188, 214, 244, 0.045), transparent),
-    linear-gradient(180deg, #17171d, #141419);
+    radial-gradient(ellipse 230px 120px at 100% 0%, rgba(188, 214, 244, 0.05), transparent),
+    linear-gradient(180deg, rgba(22, 23, 30, 0.86), rgba(18, 19, 25, 0.91));
+  backdrop-filter: blur(10px);
   box-shadow:
     inset 0 1px 0 rgba(239, 247, 255, 0.13),
     inset 0 0 0 1px rgba(216, 232, 251, 0.045),
-    0 0 0 1px rgba(5, 7, 12, 0.8),
+    0 0 0 1px rgba(5, 7, 12, 0.78),
     0 0 0 5px rgba(211, 228, 251, 0.035),
     0 12px 32px rgba(0, 0, 0, 0.45);
 }
 
 [data-theme="winter"] .composer:focus-within {
-  border-color: rgba(232, 243, 255, 0.33);
+  border-color: rgba(232, 243, 255, 0.34);
 }
 
 .composer-frost {
@@ -75,6 +178,11 @@
     border-radius: 14px;
   }
 
+  [data-theme="winter"] .app-rail {
+    background: rgba(5, 5, 6, 0.78);
+    backdrop-filter: blur(10px);
+  }
+
   .chat-snow-canvas {
     left: -10px;
     right: -10px;
@@ -84,12 +192,24 @@
 
 /* Settings Card Preview & Tag */
 .skin-preview--winter {
-  background:
-    radial-gradient(220px 110px at 50% 85%, rgba(205, 228, 255, 0.07), transparent 75%), #070709;
+  background: linear-gradient(180deg, #070709 0%, #080b10 46%, #243244 82%, #394b61 100%);
+}
+
+.skin-winter-hills {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  height: 62px;
+  pointer-events: none;
 }
 
 .skin-mock-composer--winter {
-  border-color: rgba(220, 236, 255, 0.2);
+  position: relative;
+  z-index: 1;
+  background: linear-gradient(180deg, rgba(22, 23, 30, 0.88) 0%, rgba(17, 18, 24, 0.92) 100%);
+  border-color: rgba(220, 236, 255, 0.22);
   box-shadow:
     inset 0 0 14px rgba(212, 234, 255, 0.11),
     0 6px 18px rgba(0, 0, 0, 0.45);
@@ -109,6 +229,7 @@
   position: absolute;
   inset: 14px 18px 50px;
   pointer-events: none;
+  z-index: 1;
 }
 
 .skin-flake {

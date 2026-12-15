@@ -13,6 +13,11 @@ import {
 } from '../src/themes/registry';
 import { ThemeProvider } from '../src/themes/ThemeContext';
 import {
+  isPointOnSnowfield,
+  SnowGroundBurstSimulation,
+  shouldTriggerSnowfieldClick,
+} from '../src/themes/winter/BackdropEffect';
+import {
   CORNER_INSET,
   MAX_PILE_HEIGHT,
   SnowSimulation,
@@ -173,6 +178,56 @@ describe('theme architecture and winter snow composer effect', () => {
     expect(sim.totalPileMass()).toBeLessThan(afterTypeMass * 0.75);
   });
 
+  it('spawns upward-bouncing snowflakes on left-clicking the snowfield (including left sidebar snow) while ignoring UI controls', () => {
+    const vw = 1440;
+    const vh = 900;
+
+    // Upper black sky does not trigger snow bounce; lower snowfield across left sidebar & chat does
+    expect(isPointOnSnowfield(200, 120, vw, vh)).toBe(false);
+    expect(isPointOnSnowfield(140, 820, vw, vh)).toBe(true);
+    expect(isPointOnSnowfield(920, 830, vw, vh)).toBe(true);
+
+    // Hit-target filtering protects interactive controls and message bubbles
+    const wrapper = document.createElement('div');
+    wrapper.className = 'workspace-layout';
+    wrapper.innerHTML = `
+      <aside class="conversation-directory"><div class="conversation-row"><button type="button">Chat</button></div></aside>
+      <main class="chat-area">
+        <div class="message-scroll"><div class="message-bubble">Hello</div></div>
+        <div class="composer"><textarea></textarea></div>
+      </main>
+    `;
+    document.body.appendChild(wrapper);
+
+    expect(shouldTriggerSnowfieldClick(wrapper.querySelector('.conversation-directory'))).toBe(
+      true,
+    );
+    expect(shouldTriggerSnowfieldClick(wrapper.querySelector('.message-scroll'))).toBe(true);
+    expect(shouldTriggerSnowfieldClick(wrapper.querySelector('.message-bubble'))).toBe(false);
+    expect(shouldTriggerSnowfieldClick(wrapper.querySelector('.composer'))).toBe(false);
+    expect(shouldTriggerSnowfieldClick(wrapper.querySelector('.conversation-row'))).toBe(false);
+    expect(shouldTriggerSnowfieldClick(wrapper.querySelector('button'))).toBe(false);
+    wrapper.remove();
+
+    // Burst physics pops snowflakes upward first, then settles and idles cleanly
+    const burst = new SnowGroundBurstSimulation(createDeterministicRng(21));
+    expect(burst.isActive).toBe(false);
+
+    burst.spawnBurst(480, 780, vw, vh);
+    expect(burst.isActive).toBe(true);
+    expect(burst.flakes.length).toBeGreaterThanOrEqual(20);
+    expect(burst.flakes.some((f) => f.kind === 'crystal')).toBe(true);
+    expect(burst.flakes.every((f) => f.vy < 0)).toBe(true);
+
+    const initialMeanY = burst.flakes.reduce((acc, f) => acc + f.y, 0) / burst.flakes.length;
+    burst.step(2);
+    const risenMeanY = burst.flakes.reduce((acc, f) => acc + f.y, 0) / burst.flakes.length;
+    expect(risenMeanY).toBeLessThan(initialMeanY);
+
+    for (let frame = 0; frame < 140; frame++) burst.step(1);
+    expect(burst.isActive).toBe(false);
+  });
+
   it('mounts theme composer effects and triggers interaction events on typing and sending', async () => {
     vi.spyOn(api, 'send').mockResolvedValue({
       message_seq: 1,
@@ -317,6 +372,8 @@ describe('theme architecture and winter snow composer effect', () => {
       const stage = document.querySelector('.composer-stage');
       expect(stage?.querySelector('.chat-snow-canvas')).toBeTruthy();
       expect(stage?.querySelector('.composer-frost')).toBeTruthy();
+      expect(document.querySelector('.winter-backdrop-art')).toBeTruthy();
+      expect(document.querySelector('.winter-backdrop-fx')).toBeTruthy();
     });
 
     // Re-open Settings, switch back to 暗色, and press Escape to return
@@ -328,5 +385,6 @@ describe('theme architecture and winter snow composer effect', () => {
 
     expect(document.querySelector('.chat-snow-canvas')).toBeNull();
     expect(document.querySelector('.composer-frost')).toBeNull();
+    expect(document.querySelector('.winter-backdrop-art')).toBeNull();
   });
 });
