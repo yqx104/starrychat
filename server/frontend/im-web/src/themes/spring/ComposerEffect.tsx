@@ -1,10 +1,8 @@
-import { useEffect, useImperativeHandle, useRef } from 'react';
-import { prefersReducedMotion, smoothstep } from '../seasons/sharedBackdrop';
+import { smoothstep } from '../seasons/sharedBackdrop';
+import { useComposerCanvas, type ComposerScene } from '../seasons/useComposerCanvas';
 import type { ComposerEffectProps } from '../types';
-import { type BoxRect, SpringPetalSimulation, type SpringPetalVariant } from './petalPhysics';
+import { SpringPetalSimulation, type SpringPetalVariant } from './petalPhysics';
 import { registerSpringPetalReset } from './petalSession';
-
-export const SPRING_BAND_ABOVE_PX = 124;
 
 let sharedSimulation = new SpringPetalSimulation();
 
@@ -99,21 +97,6 @@ export function getSpringSurfaceTextureUrl(): string | null {
   return cachedSurfaceUrl;
 }
 
-function measureRelativeBox(canvas: HTMLCanvasElement, target: HTMLElement | null): BoxRect | null {
-  if (!target) return null;
-  const cRect = canvas.getBoundingClientRect();
-  const tRect = target.getBoundingClientRect();
-  if (cRect.width <= 0 || cRect.height <= 0 || tRect.width <= 0 || tRect.height <= 0) {
-    return null;
-  }
-  return {
-    left: tRect.left - cRect.left,
-    top: tRect.top - cRect.top,
-    width: tRect.width,
-    height: tRect.height,
-  };
-}
-
 function createStagePetalSprite(variant: SpringPetalVariant): HTMLCanvasElement {
   const sprite = document.createElement('canvas');
   sprite.width = 40;
@@ -175,139 +158,63 @@ export function SpringComposerSurfaceEffect() {
   );
 }
 
-export function SpringComposerStageEffect({ ref, composerBoxRef }: ComposerEffectProps) {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const lastShakeAtRef = useRef(0);
+function createSpringScene(ctx: CanvasRenderingContext2D): ComposerScene {
+  const sprites: Record<SpringPetalVariant, HTMLCanvasElement> = {
+    sakura: createStagePetalSprite('sakura'),
+    pale: createStagePetalSprite('pale'),
+    leaf: createStagePetalSprite('leaf'),
+  };
 
-  useImperativeHandle(
-    ref,
-    () => ({
-      onInteraction: (kind = 'type') => {
-        if (prefersReducedMotion()) return;
-        const now = performance.now();
-        if (kind === 'type' && now - lastShakeAtRef.current < 42) return;
-        lastShakeAtRef.current = now;
-        const canvas = canvasRef.current;
-        if (!canvas) return;
-        const box = measureRelativeBox(canvas, composerBoxRef.current);
-        if (box) {
-          sharedSimulation.syncBoxWidth(box.width, true);
-          sharedSimulation.shake(box, kind);
-        }
-      },
-    }),
-    [composerBoxRef],
-  );
+  const drawPetal = (
+    x: number,
+    y: number,
+    size: number,
+    variant: SpringPetalVariant,
+    angle: number,
+    flipScale: number,
+    alpha: number,
+  ) => {
+    if (alpha <= 0.015) return;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    ctx.scale(1, flipScale);
+    ctx.drawImage(sprites[variant], -size * 0.5, -size * 0.5, size, size);
+    ctx.restore();
+  };
 
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-
-    let ctx: CanvasRenderingContext2D | null = null;
-    try {
-      ctx = canvas.getContext('2d');
-    } catch {
-      ctx = null;
+  const drawPerched = (left: number, top: number) => {
+    for (const p of sharedSimulation.perched) {
+      drawPetal(
+        left + p.localX,
+        top - p.offsetY,
+        p.size,
+        p.variant,
+        p.angle,
+        p.flipScale,
+        p.opacity,
+      );
     }
-    if (!ctx) return;
+  };
 
-    const sprites: Record<SpringPetalVariant, HTMLCanvasElement> = {
-      sakura: createStagePetalSprite('sakura'),
-      pale: createStagePetalSprite('pale'),
-      leaf: createStagePetalSprite('leaf'),
-    };
-
-    let rafId = 0;
-    let lastTime = performance.now();
-    let prevBoxTop: number | null = null;
-
-    const syncCanvasSize = () => {
-      const rect = canvas.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return;
-      const dpr = Math.min(2.5, window.devicePixelRatio || 1);
-      const pixelW = Math.round(rect.width * dpr);
-      const pixelH = Math.round(rect.height * dpr);
-      if (canvas.width !== pixelW || canvas.height !== pixelH) {
-        canvas.width = pixelW;
-        canvas.height = pixelH;
-      }
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      const box = measureRelativeBox(canvas, composerBoxRef.current);
-      sharedSimulation.resizeViewport(rect.width, rect.height, box?.top ?? SPRING_BAND_ABOVE_PX);
-    };
-
-    syncCanvasSize();
-
-    const observer =
-      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => syncCanvasSize()) : null;
-    observer?.observe(canvas);
-
-    const drawPetal = (
-      x: number,
-      y: number,
-      size: number,
-      variant: SpringPetalVariant,
-      angle: number,
-      flipScale: number,
-      alpha: number,
-    ) => {
-      if (alpha <= 0.015) return;
-      ctx.save();
-      ctx.globalAlpha = alpha;
-      ctx.translate(x, y);
-      ctx.rotate(angle);
-      ctx.scale(1, flipScale);
-      ctx.drawImage(sprites[variant], -size * 0.5, -size * 0.5, size, size);
-      ctx.restore();
-    };
-
-    const renderStatic = () => {
-      const box = measureRelativeBox(canvas, composerBoxRef.current);
-      if (box) sharedSimulation.syncBoxWidth(box.width, true);
-      ctx.clearRect(0, 0, sharedSimulation.width, sharedSimulation.height);
-      if (box) {
-        for (const p of sharedSimulation.perched) {
-          drawPetal(
-            box.left + p.localX,
-            box.top - p.offsetY,
-            p.size,
-            p.variant,
-            p.angle,
-            p.flipScale,
-            p.opacity,
-          );
-        }
-      }
-    };
-
-    if (prefersReducedMotion()) {
-      renderStatic();
-      return () => {
-        observer?.disconnect();
-      };
-    }
-
-    const renderFrame = (now: number) => {
-      const elapsed = now - lastTime;
-      lastTime = now;
-      const dtNorm = elapsed > 0 ? Math.min(2.2, elapsed / 16.6667) : 1;
-
-      if (sharedSimulation.width <= 0 || sharedSimulation.height <= 0) {
-        syncCanvasSize();
-      }
-
-      const box = measureRelativeBox(canvas, composerBoxRef.current);
-      if (box && prevBoxTop !== null && prevBoxTop - box.top > 12) {
-        sharedSimulation.shake(box, 'type');
-      }
-      prevBoxTop = box ? box.top : null;
-
+  return {
+    resize(width, height, box) {
+      sharedSimulation.resizeViewport(width, height, box.top);
+      sharedSimulation.syncBoxWidth(box.width);
+    },
+    interact(box, kind) {
+      sharedSimulation.shake(box, kind);
+    },
+    drawStill(box) {
+      drawPerched(box.left, box.top);
+    },
+    draw(box, dtNorm) {
       sharedSimulation.step(dtNorm, box);
-      ctx.clearRect(0, 0, sharedSimulation.width, sharedSimulation.height);
 
       const bandW = sharedSimulation.width;
       const bandH = sharedSimulation.height;
-      const boxTop = box ? box.top : bandH;
+      const boxTop = box.top;
 
       // 1. Falling cherry petals with smooth localized band fade
       for (const p of sharedSimulation.petals) {
@@ -327,19 +234,7 @@ export function SpringComposerStageEffect({ ref, composerBoxRef }: ComposerEffec
       }
 
       // 2. Discretely perched petals resting lightly on the composer top edge
-      if (box) {
-        for (const p of sharedSimulation.perched) {
-          drawPetal(
-            box.left + p.localX,
-            box.top - p.offsetY,
-            p.size,
-            p.variant,
-            p.angle,
-            p.flipScale,
-            p.opacity,
-          );
-        }
-      }
+      drawPerched(box.left, box.top);
 
       // 3. Fluttering burst petals lifted by typing/sending
       for (const b of sharedSimulation.bursts) {
@@ -359,17 +254,11 @@ export function SpringComposerStageEffect({ ref, composerBoxRef }: ComposerEffec
         ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
         ctx.fill();
       }
+    },
+  };
+}
 
-      rafId = window.requestAnimationFrame(renderFrame);
-    };
-
-    rafId = window.requestAnimationFrame(renderFrame);
-
-    return () => {
-      window.cancelAnimationFrame(rafId);
-      observer?.disconnect();
-    };
-  }, [composerBoxRef]);
-
+export function SpringComposerStageEffect(props: ComposerEffectProps) {
+  const canvasRef = useComposerCanvas(props, createSpringScene);
   return <canvas ref={canvasRef} className="chat-spring-canvas" aria-hidden="true" />;
 }

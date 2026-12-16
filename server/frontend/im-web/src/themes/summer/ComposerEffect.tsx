@@ -1,10 +1,8 @@
-import { useEffect, useImperativeHandle, useRef } from 'react';
-import { prefersReducedMotion, smoothstep } from '../seasons/sharedBackdrop';
+import { smoothstep } from '../seasons/sharedBackdrop';
+import { useComposerCanvas, type ComposerScene } from '../seasons/useComposerCanvas';
 import type { ComposerEffectProps } from '../types';
-import { type BoxRect, SummerFireflySimulation } from './fireflyPhysics';
+import { SummerFireflySimulation } from './fireflyPhysics';
 import { registerSummerFireflyReset } from './fireflySession';
-
-export const SUMMER_BAND_ABOVE_PX = 124;
 
 let sharedSimulation = new SummerFireflySimulation();
 
@@ -87,21 +85,6 @@ export function getSummerSurfaceTextureUrl(): string | null {
   return cachedSurfaceUrl;
 }
 
-function measureRelativeBox(canvas: HTMLCanvasElement, target: HTMLElement | null): BoxRect | null {
-  if (!target) return null;
-  const cRect = canvas.getBoundingClientRect();
-  const tRect = target.getBoundingClientRect();
-  if (cRect.width <= 0 || cRect.height <= 0 || tRect.width <= 0 || tRect.height <= 0) {
-    return null;
-  }
-  return {
-    left: tRect.left - cRect.left,
-    top: tRect.top - cRect.top,
-    width: tRect.width,
-    height: tRect.height,
-  };
-}
-
 function createFireflySprite(tint: 'lime' | 'mint'): HTMLCanvasElement {
   const sprite = document.createElement('canvas');
   sprite.width = 48;
@@ -131,73 +114,20 @@ export function SummerComposerSurfaceEffect() {
   );
 }
 
-export function SummerComposerStageEffect({ ref, composerBoxRef }: ComposerEffectProps) {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const lastDisturbAtRef = useRef(0);
+function createSummerScene(ctx: CanvasRenderingContext2D): ComposerScene {
+  const sprites = {
+    lime: createFireflySprite('lime'),
+    mint: createFireflySprite('mint'),
+  };
 
-  useImperativeHandle(
-    ref,
-    () => ({
-      onInteraction: (kind = 'type') => {
-        if (prefersReducedMotion()) return;
-        const now = performance.now();
-        if (kind === 'type' && now - lastDisturbAtRef.current < 44) return;
-        lastDisturbAtRef.current = now;
-        const canvas = canvasRef.current;
-        if (!canvas) return;
-        const box = measureRelativeBox(canvas, composerBoxRef.current);
-        if (box) {
-          sharedSimulation.disturb(box, kind);
-        }
-      },
-    }),
-    [composerBoxRef],
-  );
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-
-    let ctx: CanvasRenderingContext2D | null = null;
-    try {
-      ctx = canvas.getContext('2d');
-    } catch {
-      ctx = null;
-    }
-    if (!ctx) return;
-
-    const sprites = {
-      lime: createFireflySprite('lime'),
-      mint: createFireflySprite('mint'),
-    };
-
-    let rafId = 0;
-    let lastTime = performance.now();
-    let prevBoxTop: number | null = null;
-
-    const syncCanvasSize = () => {
-      const rect = canvas.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return;
-      const dpr = Math.min(2.5, window.devicePixelRatio || 1);
-      const pixelW = Math.round(rect.width * dpr);
-      const pixelH = Math.round(rect.height * dpr);
-      if (canvas.width !== pixelW || canvas.height !== pixelH) {
-        canvas.width = pixelW;
-        canvas.height = pixelH;
-      }
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      const box = measureRelativeBox(canvas, composerBoxRef.current);
-      sharedSimulation.resizeViewport(rect.width, rect.height, box?.top ?? SUMMER_BAND_ABOVE_PX);
-    };
-
-    syncCanvasSize();
-
-    const observer =
-      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => syncCanvasSize()) : null;
-    observer?.observe(canvas);
-
-    if (prefersReducedMotion()) {
-      ctx.clearRect(0, 0, sharedSimulation.width, sharedSimulation.height);
+  return {
+    resize(width, height, box) {
+      sharedSimulation.resizeViewport(width, height, box.top);
+    },
+    interact(box, kind) {
+      sharedSimulation.disturb(box, kind);
+    },
+    drawStill() {
       for (let i = 0; i < Math.min(6, sharedSimulation.fireflies.length); i++) {
         const f = sharedSimulation.fireflies[i];
         const drawSize = f.radius * 7;
@@ -211,28 +141,9 @@ export function SummerComposerStageEffect({ ref, composerBoxRef }: ComposerEffec
         );
       }
       ctx.globalAlpha = 1;
-      return () => {
-        observer?.disconnect();
-      };
-    }
-
-    const renderFrame = (now: number) => {
-      const elapsed = now - lastTime;
-      lastTime = now;
-      const dtNorm = elapsed > 0 ? Math.min(2.2, elapsed / 16.6667) : 1;
-
-      if (sharedSimulation.width <= 0 || sharedSimulation.height <= 0) {
-        syncCanvasSize();
-      }
-
-      const box = measureRelativeBox(canvas, composerBoxRef.current);
-      if (box && prevBoxTop !== null && prevBoxTop - box.top > 12) {
-        sharedSimulation.disturb(box, 'type');
-      }
-      prevBoxTop = box ? box.top : null;
-
+    },
+    draw(box, dtNorm) {
       sharedSimulation.step(dtNorm, box);
-      ctx.clearRect(0, 0, sharedSimulation.width, sharedSimulation.height);
 
       const bandW = sharedSimulation.width;
 
@@ -299,17 +210,11 @@ export function SummerComposerStageEffect({ ref, composerBoxRef }: ComposerEffec
         ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
         ctx.fill();
       }
+    },
+  };
+}
 
-      rafId = window.requestAnimationFrame(renderFrame);
-    };
-
-    rafId = window.requestAnimationFrame(renderFrame);
-
-    return () => {
-      window.cancelAnimationFrame(rafId);
-      observer?.disconnect();
-    };
-  }, [composerBoxRef]);
-
+export function SummerComposerStageEffect(props: ComposerEffectProps) {
+  const canvasRef = useComposerCanvas(props, createSummerScene);
   return <canvas ref={canvasRef} className="chat-summer-canvas" aria-hidden="true" />;
 }

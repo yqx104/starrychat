@@ -1,10 +1,8 @@
-import { useEffect, useImperativeHandle, useRef } from 'react';
-import { prefersReducedMotion, smoothstep } from '../seasons/sharedBackdrop';
+import { smoothstep } from '../seasons/sharedBackdrop';
+import { useComposerCanvas, type ComposerScene } from '../seasons/useComposerCanvas';
 import type { ComposerEffectProps } from '../types';
-import { type AutumnLeafKind, AutumnLeafSimulation, type BoxRect } from './leafPhysics';
+import { type AutumnLeafKind, AutumnLeafSimulation } from './leafPhysics';
 import { registerAutumnLeafReset } from './leafSession';
-
-export const AUTUMN_BAND_ABOVE_PX = 124;
 
 let sharedSimulation = new AutumnLeafSimulation();
 
@@ -96,21 +94,6 @@ export function getAutumnSurfaceTextureUrl(): string | null {
   return cachedSurfaceUrl;
 }
 
-function measureRelativeBox(canvas: HTMLCanvasElement, target: HTMLElement | null): BoxRect | null {
-  if (!target) return null;
-  const cRect = canvas.getBoundingClientRect();
-  const tRect = target.getBoundingClientRect();
-  if (cRect.width <= 0 || cRect.height <= 0 || tRect.width <= 0 || tRect.height <= 0) {
-    return null;
-  }
-  return {
-    left: tRect.left - cRect.left,
-    top: tRect.top - cRect.top,
-    width: tRect.width,
-    height: tRect.height,
-  };
-}
-
 function createStageLeafSprite(kind: AutumnLeafKind): HTMLCanvasElement {
   const sprite = document.createElement('canvas');
   sprite.width = 44;
@@ -184,135 +167,59 @@ export function AutumnComposerSurfaceEffect() {
   );
 }
 
-export function AutumnComposerStageEffect({ ref, composerBoxRef }: ComposerEffectProps) {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const lastShakeAtRef = useRef(0);
+function createAutumnScene(ctx: CanvasRenderingContext2D): ComposerScene {
+  const sprites: Record<AutumnLeafKind, HTMLCanvasElement> = {
+    'maple-crimson': createStageLeafSprite('maple-crimson'),
+    'maple-amber': createStageLeafSprite('maple-amber'),
+    'ginkgo-gold': createStageLeafSprite('ginkgo-gold'),
+  };
 
-  useImperativeHandle(
-    ref,
-    () => ({
-      onInteraction: (kind = 'type') => {
-        if (prefersReducedMotion()) return;
-        const now = performance.now();
-        if (kind === 'type' && now - lastShakeAtRef.current < 42) return;
-        lastShakeAtRef.current = now;
-        const canvas = canvasRef.current;
-        if (!canvas) return;
-        const box = measureRelativeBox(canvas, composerBoxRef.current);
-        if (box) {
-          sharedSimulation.syncBoxWidth(box.width, true);
-          sharedSimulation.shake(box, kind);
-        }
-      },
-    }),
-    [composerBoxRef],
-  );
+  const drawLeaf = (
+    x: number,
+    y: number,
+    size: number,
+    kind: AutumnLeafKind,
+    angle: number,
+    flipScale: number,
+    alpha: number,
+  ) => {
+    if (alpha <= 0.015) return;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    ctx.scale(1, flipScale);
+    ctx.drawImage(sprites[kind], -size * 0.5, -size * 0.5, size, size);
+    ctx.restore();
+  };
 
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-
-    let ctx: CanvasRenderingContext2D | null = null;
-    try {
-      ctx = canvas.getContext('2d');
-    } catch {
-      ctx = null;
-    }
-    if (!ctx) return;
-
-    const sprites: Record<AutumnLeafKind, HTMLCanvasElement> = {
-      'maple-crimson': createStageLeafSprite('maple-crimson'),
-      'maple-amber': createStageLeafSprite('maple-amber'),
-      'ginkgo-gold': createStageLeafSprite('ginkgo-gold'),
-    };
-
-    let rafId = 0;
-    let lastTime = performance.now();
-    let prevBoxTop: number | null = null;
-
-    const syncCanvasSize = () => {
-      const rect = canvas.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return;
-      const dpr = Math.min(2.5, window.devicePixelRatio || 1);
-      const pixelW = Math.round(rect.width * dpr);
-      const pixelH = Math.round(rect.height * dpr);
-      if (canvas.width !== pixelW || canvas.height !== pixelH) {
-        canvas.width = pixelW;
-        canvas.height = pixelH;
+  return {
+    resize(width, height, box) {
+      sharedSimulation.resizeViewport(width, height, box.top);
+      sharedSimulation.syncBoxWidth(box.width);
+    },
+    interact(box, kind) {
+      sharedSimulation.shake(box, kind);
+    },
+    drawStill(box) {
+      for (const r of sharedSimulation.resting) {
+        drawLeaf(
+          box.left + r.localX,
+          box.top - r.offsetY,
+          r.size,
+          r.kind,
+          r.angle,
+          0.88,
+          r.opacity,
+        );
       }
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      const box = measureRelativeBox(canvas, composerBoxRef.current);
-      sharedSimulation.resizeViewport(rect.width, rect.height, box?.top ?? AUTUMN_BAND_ABOVE_PX);
-    };
-
-    syncCanvasSize();
-
-    const observer =
-      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => syncCanvasSize()) : null;
-    observer?.observe(canvas);
-
-    const drawLeaf = (
-      x: number,
-      y: number,
-      size: number,
-      kind: AutumnLeafKind,
-      angle: number,
-      flipScale: number,
-      alpha: number,
-    ) => {
-      if (alpha <= 0.015) return;
-      ctx.save();
-      ctx.globalAlpha = alpha;
-      ctx.translate(x, y);
-      ctx.rotate(angle);
-      ctx.scale(1, flipScale);
-      ctx.drawImage(sprites[kind], -size * 0.5, -size * 0.5, size, size);
-      ctx.restore();
-    };
-
-    if (prefersReducedMotion()) {
-      const box = measureRelativeBox(canvas, composerBoxRef.current);
-      if (box) sharedSimulation.syncBoxWidth(box.width, true);
-      ctx.clearRect(0, 0, sharedSimulation.width, sharedSimulation.height);
-      if (box) {
-        for (const r of sharedSimulation.resting) {
-          drawLeaf(
-            box.left + r.localX,
-            box.top - r.offsetY,
-            r.size,
-            r.kind,
-            r.angle,
-            0.88,
-            r.opacity,
-          );
-        }
-      }
-      return () => {
-        observer?.disconnect();
-      };
-    }
-
-    const renderFrame = (now: number) => {
-      const elapsed = now - lastTime;
-      lastTime = now;
-      const dtNorm = elapsed > 0 ? Math.min(2.2, elapsed / 16.6667) : 1;
-
-      if (sharedSimulation.width <= 0 || sharedSimulation.height <= 0) {
-        syncCanvasSize();
-      }
-
-      const box = measureRelativeBox(canvas, composerBoxRef.current);
-      if (box && prevBoxTop !== null && prevBoxTop - box.top > 12) {
-        sharedSimulation.shake(box, 'type');
-      }
-      prevBoxTop = box ? box.top : null;
-
+    },
+    draw(box, dtNorm) {
       sharedSimulation.step(dtNorm, box);
-      ctx.clearRect(0, 0, sharedSimulation.width, sharedSimulation.height);
 
       const bandW = sharedSimulation.width;
       const bandH = sharedSimulation.height;
-      const boxTop = box ? box.top : bandH;
+      const boxTop = box.top;
 
       // 1. Pendulum-swaying falling autumn leaves
       for (const leaf of sharedSimulation.leaves) {
@@ -333,18 +240,16 @@ export function AutumnComposerStageEffect({ ref, composerBoxRef }: ComposerEffec
       }
 
       // 2. Lightly accumulated leaves resting along the composer rim
-      if (box) {
-        for (const r of sharedSimulation.resting) {
-          drawLeaf(
-            box.left + r.localX,
-            box.top - r.offsetY - r.rustleOffset,
-            r.size,
-            r.kind,
-            r.angle + r.rustleAngle,
-            0.86,
-            r.opacity,
-          );
-        }
+      for (const r of sharedSimulation.resting) {
+        drawLeaf(
+          box.left + r.localX,
+          box.top - r.offsetY - r.rustleOffset,
+          r.size,
+          r.kind,
+          r.angle + r.rustleAngle,
+          0.86,
+          r.opacity,
+        );
       }
 
       // 3. Swept tumbling leaves launched by typing or send cross-breeze
@@ -364,17 +269,11 @@ export function AutumnComposerStageEffect({ ref, composerBoxRef }: ComposerEffec
         ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
         ctx.fill();
       }
+    },
+  };
+}
 
-      rafId = window.requestAnimationFrame(renderFrame);
-    };
-
-    rafId = window.requestAnimationFrame(renderFrame);
-
-    return () => {
-      window.cancelAnimationFrame(rafId);
-      observer?.disconnect();
-    };
-  }, [composerBoxRef]);
-
+export function AutumnComposerStageEffect(props: ComposerEffectProps) {
+  const canvasRef = useComposerCanvas(props, createAutumnScene);
   return <canvas ref={canvasRef} className="chat-autumn-canvas" aria-hidden="true" />;
 }

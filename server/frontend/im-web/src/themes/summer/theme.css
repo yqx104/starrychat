@@ -278,10 +278,6 @@
   backdrop-filter: blur(12px);
 }
 
-[data-theme="summer"] .message-bubble {
-  backdrop-filter: blur(10px);
-}
-
 [data-theme="summer"] .date-divider span {
   background: rgba(14, 33, 50, 0.78);
   backdrop-filter: blur(6px);

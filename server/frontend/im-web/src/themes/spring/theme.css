@@ -284,14 +284,9 @@
   backdrop-filter: blur(14px);
 }
 
-[data-theme="spring"] .message-bubble {
-  backdrop-filter: blur(10px);
-}
-
 [data-theme="spring"] .date-divider span,
 [data-theme="spring"] .message-meta {
-  background: rgba(255, 252, 253, 0.82);
-  backdrop-filter: blur(8px);
+  background: rgba(255, 252, 253, 0.86);
 }
 
 [data-theme="spring"] .message-meta {

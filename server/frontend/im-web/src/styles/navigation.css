@@ -253,6 +253,11 @@
   animation: enter-content var(--duration-fast) var(--ease);
 }
 
+.conversation-row,
+.contact-entry {
+  --duration-fast: 80ms;
+}
+
 .conversation-row {
   position: relative;
   display: flex;
@@ -300,9 +305,11 @@
   text-align: left;
 }
 
-.conversation-row:hover .conversation-entry,
-.conversation-row:focus-within .conversation-entry {
-  padding-right: 36px;
+/* Keep timestamps and preview text stationary as the close button fades in. */
+@media (width > 760px) {
+  .conversation-entry:has(+ .conversation-close) {
+    padding-right: 36px;
+  }
 }
 
 .conversation-entry:hover,
