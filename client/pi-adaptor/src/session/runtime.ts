@@ -59,7 +59,7 @@ export function privateRuntimeFactory(bootstrap: RuntimeBootstrap): CreateAgentS
   return async ({ cwd, agentDir, sessionManager, sessionStartEvent }) => {
     const config = piSettings(bootstrap.config);
     const systemPrompt = validateRuntimeSystemPrompt(bootstrap.systemPrompt);
-    const settingsManager = SettingsManager.inMemory(config.settings);
+    const settingsManager = SettingsManager.inMemory({ steeringMode: 'all', ...config.settings });
     const modelRuntime = await createPrivateModelRuntime(config.models, remoteCredentials(bootstrap.credentials), bootstrap.runtimeDir);
     const searchProviders = await resolveGoogleSearchProviders(modelRuntime, config.models);
     const services = await createAgentSessionServices({ cwd, agentDir, settingsManager, modelRuntime,

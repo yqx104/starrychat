@@ -174,7 +174,6 @@ export function MessageList({
                 <Icon name="chat" />
               </span>
               <strong>开始对话</strong>
-              <p>发送第一条消息，在群聊中可使用 @ 唤起指定 Agent 参与协作。</p>
             </div>
           )}
 

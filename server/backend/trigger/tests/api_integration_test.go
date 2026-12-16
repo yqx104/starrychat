@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -242,45 +243,89 @@ func TestTriggerAPI(t *testing.T) {
 		checkDeliveryCount(t, sub.ChannelID, 1)
 	})
 
-	t.Run("agent_mentions_trigger_subscribers_without_sender_restrictions", func(t *testing.T) {
+	t.Run("group_delivers_to_all_other_subscribers_and_never_echoes_sender", func(t *testing.T) {
+		sameAgents := func(got []string, want ...string) bool {
+			a := slices.Clone(got)
+			b := slices.Clone(want)
+			slices.Sort(a)
+			slices.Sort(b)
+			return reflect.DeepEqual(a, b)
+		}
 		src := source(model.IMGroup)
-		sub := subscribe(t, src, agents[0], agents[1])
-		msg := message(src)
-		msg.SenderID, msg.SenderKind = agents[0], "agent"
-		msg.MentionedAgentIDs = []string{agents[1], agents[1], agents[2]}
-		result := send(t, msg, 202)
-		if !reflect.DeepEqual(result.QueuedAgentIDs, agents[1:2]) {
-			t.Fatalf("Agent-to-Agent targets or duplicate mentions: %+v", result)
+		sub := subscribe(t, src, agents[0], agents[1], agents[2])
+
+		// Human message without @ delivers to every subscribed Agent in the group.
+		noMention := message(src)
+		noMention.MentionedAgentIDs = nil
+		if result := send(t, noMention, 202); !sameAgents(result.QueuedAgentIDs, agents[0], agents[1], agents[2]) {
+			t.Fatalf("group without mentions targets = %+v, want all 3 agents", result)
 		}
-		checkDeliveryCount(t, sub.ChannelID, 1)
-		msg.MessageID = newID(t)
-		msg.MentionedAgentIDs = []string{agents[0]}
-		if result := send(t, msg, 202); !reflect.DeepEqual(result.QueuedAgentIDs, agents[:1]) {
-			t.Fatalf("group sender was additionally restricted: %+v", result)
+		checkDeliveryCount(t, sub.ChannelID, 3)
+
+		// Human message with multi-@ still delivers to all subscribed Agents and preserves mentions.
+		multiMention := message(src)
+		multiMention.MentionedAgentIDs = []string{agents[0], agents[1]}
+		if result := send(t, multiMention, 202); !sameAgents(result.QueuedAgentIDs, agents[0], agents[1], agents[2]) {
+			t.Fatalf("group with multi-mention targets = %+v, want all 3 agents", result)
 		}
-		msg.MessageID = newID(t)
-		msg.MentionedAgentIDs = nil
-		if result := send(t, msg, 200); len(result.QueuedAgentIDs) != 0 {
-			t.Fatal("group without mentions dispatched")
+		checkDeliveryCount(t, sub.ChannelID, 6)
+
+		// Agent message delivers to all other group Agents and never echoes back to the sender, even on self-@.
+		agentMsg := message(src)
+		agentMsg.SenderID, agentMsg.SenderKind = agents[0], "agent"
+		agentMsg.MentionedAgentIDs = []string{agents[1], agents[1], agents[0]}
+		if result := send(t, agentMsg, 202); !sameAgents(result.QueuedAgentIDs, agents[1], agents[2]) {
+			t.Fatalf("Agent-to-Agent group targets = %+v, want other 2 agents only", result)
 		}
+		checkDeliveryCount(t, sub.ChannelID, 8)
+
+		selfOnlyMention := message(src)
+		selfOnlyMention.SenderID, selfOnlyMention.SenderKind = agents[0], "agent"
+		selfOnlyMention.MentionedAgentIDs = []string{agents[0]}
+		if result := send(t, selfOnlyMention, 202); !sameAgents(result.QueuedAgentIDs, agents[1], agents[2]) {
+			t.Fatalf("self-mention group targets = %+v, want other 2 agents only", result)
+		}
+		checkDeliveryCount(t, sub.ChannelID, 10)
+
+		// Unsubscribed member stops receiving; a sole Agent sender gets no delivery (HTTP 200).
 		requestJSON[struct{}](t, api.URL, "DELETE", path(src)+"/agents/"+agents[1], nil, 204)
-		msg.MentionedAgentIDs = []string{agents[1]}
-		if result := send(t, msg, 200); len(result.QueuedAgentIDs) != 0 {
-			t.Fatal("removed member still received a message")
+		requestJSON[struct{}](t, api.URL, "DELETE", path(src)+"/agents/"+agents[2], nil, 204)
+		soloSender := message(src)
+		soloSender.SenderID, soloSender.SenderKind = agents[0], "agent"
+		soloSender.MentionedAgentIDs = []string{agents[0]}
+		if result := send(t, soloSender, 200); len(result.QueuedAgentIDs) != 0 {
+			t.Fatalf("sole Agent sender echoed back to itself: %+v", result)
 		}
+		afterLeave := message(src)
+		if result := send(t, afterLeave, 202); !sameAgents(result.QueuedAgentIDs, agents[0]) {
+			t.Fatalf("removed members still received message: %+v", result)
+		}
+		checkDeliveryCount(t, sub.ChannelID, 11)
+
+		// Re-joining resumes receiving subsequent group messages.
+		subscribe(t, src, agents[1])
+		afterRejoin := message(src)
+		if result := send(t, afterRejoin, 202); !sameAgents(result.QueuedAgentIDs, agents[0], agents[1]) {
+			t.Fatalf("rejoined member did not receive message: %+v", result)
+		}
+		checkDeliveryCount(t, sub.ChannelID, 13)
+
 		if result := send(t, message(source(model.IMGroup)), 200); len(result.QueuedAgentIDs) != 0 {
 			t.Fatal("unsubscribed conversation dispatched")
 		}
-		checkDeliveryCount(t, sub.ChannelID, 2)
 	})
 
 	t.Run("queues_all_recipients_while_offline", func(t *testing.T) {
 		src := source(model.IMGroup)
 		sub := subscribe(t, src, agents[0], agents[1])
 		msg := message(src)
-		msg.MentionedAgentIDs = agents[:2]
+		msg.MentionedAgentIDs = []string{}
 		result := send(t, msg, 202)
-		if !reflect.DeepEqual(result.QueuedAgentIDs, agents[:2]) {
+		got := slices.Clone(result.QueuedAgentIDs)
+		want := slices.Clone(agents[:2])
+		slices.Sort(got)
+		slices.Sort(want)
+		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("offline recipients were not queued: %+v", result)
 		}
 		checkDeliveryCount(t, sub.ChannelID, 2)

@@ -99,10 +99,10 @@ test('WS → SQLite ACK → Dispatcher → real Pi RPC → local model/tool → 
       assert(store.inbox('a', Number.MAX_SAFE_INTEGER, 50).messages.length > 0); acks++;
     });
   });
-  const send = (id: string, content: string) => {
+  const send = (id: string, content: string, mentionedAgentIds: string[] = id === 'one' ? [] : ['a']) => {
     const frame = { type: 'delivery', agent_id: 'a', channel_id: id === 'one' ? 'direct' : 'group', message: {
-      message_id: id, channel_type: id === 'one' ? 'im_direct' : 'im_group', conversation_id: id,
-      sender_id: 'human', sender_kind: 'human', message_seq: 1, content, mentioned_agent_ids: ['a'], quoted_message_id: null, created_at: Date.now(),
+      message_id: id, channel_type: id === 'one' ? 'im_direct' : 'im_group', conversation_id: id === 'one' ? 'direct' : 'group',
+      sender_id: 'human', sender_kind: 'human', message_seq: 1, content, mentioned_agent_ids: mentionedAgentIds, quoted_message_id: null, created_at: Date.now(),
     } };
     for (const socket of trigger.clients) socket.send(JSON.stringify(frame));
   };
@@ -113,9 +113,11 @@ test('WS → SQLite ACK → Dispatcher → real Pi RPC → local model/tool → 
   assert.notEqual(sessions.view('a').status, 'error', sessions.view('a').last_error ?? 'Pi startup');
   send('one', 'Write the local proof file.');
   await until(() => requests.length === 1, 'local model request');
-  send('two', 'Include this group input.');
-  await until(() => acks === 2 && inbox().every(input => input.state === 'accepted'), 'queued input and ACKs');
+  send('two', 'Include this group input.', []);
+  send('two-b', 'Include second queued group input.', []);
+  await until(() => acks === 3 && inbox().every(input => input.state === 'accepted'), 'queued inputs and ACKs');
   assert.equal(inbox()[0].receipt_disposition, 'queued');
+  assert.equal(inbox()[1].receipt_disposition, 'queued');
   for (const socket of trigger.clients) socket.terminate();
   await until(() => connections.status('a').connection_state === 'reconnecting', 'Trigger disconnect');
   assert.equal(store.agent('a')!.enabled, 1); assert(sessions.current('a'));
@@ -130,7 +132,9 @@ test('WS → SQLite ACK → Dispatcher → real Pi RPC → local model/tool → 
   releaseFirst();
   await until(() => existsSync(join(workspace, 'proof.txt')) && sessions.view('a').status === 'idle', 'tool and settled event');
   assert.equal(readFileSync(join(workspace, 'proof.txt'), 'utf8'), 'MVP tool executed');
-  assert(requests.some(body => JSON.stringify(body.messages).includes('Include this group input.')));
+  assert.equal(requests.length, 2, 'steeringMode=all must drain all queued group inputs in one model request');
+  assert(JSON.stringify(requests[1].messages).includes('Include this group input.'));
+  assert(JSON.stringify(requests[1].messages).includes('Include second queued group input.'));
   assert(requests.slice(1).every(body => body.model === 'local-next'));
   assert(requests.slice(1).every(body => body.reasoning_effort === 'high'));
   const original = sessions.view('a').session!;

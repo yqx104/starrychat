@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"slices"
 
 	"starrychat/backend/trigger/common"
 	"starrychat/backend/trigger/model"
@@ -25,12 +24,8 @@ func (s *Service) ReceiveMessage(ctx context.Context, message model.Message) (mo
 	}
 	targets := []model.Channel{}
 	for _, channel := range channels {
-		if message.ChannelType == model.IMDirect {
-			// A direct chat delivers to the other participant, never echoes to its sender.
-			if channel.AgentID != message.SenderID {
-				targets = append(targets, channel)
-			}
-		} else if slices.Contains(message.MentionedAgentIDs, channel.AgentID) {
+		// Both direct and group chats deliver to every subscribed Agent except the sender itself.
+		if channel.AgentID != message.SenderID {
 			targets = append(targets, channel)
 		}
 	}

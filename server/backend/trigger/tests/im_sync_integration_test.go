@@ -197,25 +197,34 @@ func TestIMTriggerSyncEndToEnd(t *testing.T) {
 	})
 	mentioned := authJSON(t, im.URL, "POST", path+"/messages", humanToken, map[string]any{"content": "@alpha", "mentioned_agent_ids": []string{agentID}}, 201)["message"].(map[string]any)["message_id"].(string)
 	readMessage(mentioned)
-	reply := authJSON(t, im.URL, "POST", path+"/messages", agentToken, map[string]any{"content": "@beta", "mentioned_agent_ids": []string{otherID}, "quoted_message_id": mentioned}, 201)["message"].(map[string]any)["message_id"].(string)
-	eventually(t, "Agent reply delivered to offline Agent", func() bool {
+	eventually(t, "unmentioned offline Agent also receives group message", func() bool {
+		pending, err := store.NextDelivery(t.Context(), otherID, channelID)
+		return err == nil && pending.Message.MessageID == mentioned && len(pending.Message.MentionedAgentIDs) == 1 && pending.Message.MentionedAgentIDs[0] == agentID
+	})
+	if err := store.Acknowledge(t.Context(), otherID, mentioned); err != nil {
+		t.Fatal(err)
+	}
+	reply := authJSON(t, im.URL, "POST", path+"/messages", agentToken, map[string]any{"content": "@beta", "mentioned_agent_ids": []string{otherID, agentID}, "quoted_message_id": mentioned}, 201)["message"].(map[string]any)["message_id"].(string)
+	eventually(t, "Agent reply delivered to offline Agent without echoing sender", func() bool {
 		pending, err := store.NextDelivery(t.Context(), otherID, channelID)
 		return err == nil && pending.Message.MessageID == reply && pending.Message.SenderKind == "agent" && pending.Message.QuotedMessageID != nil && *pending.Message.QuotedMessageID == mentioned
 	})
-	authJSON(t, im.URL, "POST", path+"/messages", humanToken, map[string]any{"content": "no mention"}, 201)
+	noMention := authJSON(t, im.URL, "POST", path+"/messages", humanToken, map[string]any{"content": "no mention"}, 201)["message"].(map[string]any)["message_id"].(string)
+	readMessage(noMention)
 	authJSON(t, im.URL, "DELETE", path+"/members/"+agentID, humanToken, nil, 204)
 	eventually(t, "removed Agent unsubscribed", func() bool {
 		channels, err := store.ListChannels(t.Context(), groupSource)
 		return err == nil && len(channels) == 1 && channels[0].AgentID == otherID
 	})
+	authJSON(t, im.URL, "POST", path+"/messages", humanToken, map[string]any{"content": "after remove"}, 201)
 	authJSON(t, im.URL, "POST", path+"/dissolve", humanToken, nil, 200)
 	eventually(t, "group cleared and outbox drained", func() bool {
 		channels, err := store.ListChannels(t.Context(), groupSource)
 		count, queryErr := instance.query("SELECT COUNT(*) FROM trigger_outbox", "sync_im")
 		return err == nil && queryErr == nil && len(channels) == 0 && count == "0"
 	})
-	if count, err := instance.query("SELECT COUNT(*) FROM deliveries", "sync_trigger"); err != nil || count != "4" {
-		t.Fatalf("unexpected duplicate or unmentioned delivery: %s %v", count, err)
+	if count, err := instance.query("SELECT COUNT(*) FROM deliveries", "sync_trigger"); err != nil || count != "8" {
+		t.Fatalf("unexpected delivery count (want 2 direct + 2 mentioned + 1 agent reply + 2 no-mention + 1 after-remove = 8): %s %v", count, err)
 	}
 	// Existing queued messages remain available after unsubscribe/clear.
 	if _, err := store.NextDelivery(t.Context(), otherID, channelID); err != nil {

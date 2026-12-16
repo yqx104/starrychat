@@ -375,19 +375,38 @@ func TestAdaptorEndToEnd(t *testing.T) {
 		groupDelivery.Message.MentionedParticipants[1] != (model.MentionedParticipant{ParticipantID: otherID, Kind: "agent", Name: "Second"}) {
 		t.Fatalf("unexpected mentioned_participants snapshot: %+v", groupDelivery.Message.MentionedParticipants)
 	}
-	authJSON(t, imURL, "POST", "/conversations/"+groupID+"/messages", humanToken, map[string]any{"content": "no mention"}, 201)
-	eventually(t, "group message without @ processed", func() bool {
-		count, err := instance.query("SELECT COUNT(*) FROM trigger_outbox", "adaptor_im")
-		return err == nil && count == "0"
+	noMention := authJSON(t, imURL, "POST", "/conversations/"+groupID+"/messages", humanToken, map[string]any{"content": "no mention"}, 201)["message"].(map[string]any)
+	eventually(t, "group message without @ delivered to online Agent", func() bool {
+		items := inbox()
+		return len(items) == 6 && items[0].(map[string]any)["message"].(map[string]any)["message_id"] == noMention["message_id"]
 	})
-	if len(inbox()) != 5 {
-		t.Fatal("group message without @ was delivered")
+	// Agent group message (even with self-@) delivers to other group Agents and never echoes back to sender.
+	agentSelfMention := authJSON(t, imURL, "POST", "/conversations/"+groupID+"/messages", agentToken,
+		map[string]any{"content": "agent group update", "mentioned_agent_ids": []string{agentID, otherID}}, 201)["message"].(map[string]any)
+	eventually(t, "agent group message synced to trigger without echoing sender", func() bool {
+		count, err := instance.query("SELECT COUNT(*) FROM trigger_outbox", "adaptor_im")
+		if err != nil || count != "0" {
+			return false
+		}
+		otherCount, qErr := instance.query("SELECT COUNT(*) FROM deliveries WHERE agent_id='"+otherID+"' AND message_id='"+agentSelfMention["message_id"].(string)+"'", "adaptor_trigger")
+		return qErr == nil && otherCount == "1"
+	})
+	if len(inbox()) != 6 {
+		t.Fatal("agent group message unexpectedly echoed back to its sender")
 	}
 	authJSON(t, imURL, "DELETE", "/conversations/"+groupID+"/members/"+agentID, humanToken, nil, 204)
 	eventually(t, "removed Agent unsubscribed", func() bool {
 		channels, err := store.ListChannels(t.Context(), groupSource)
 		return err == nil && len(channels) == 1 && channels[0].AgentID == otherID
 	})
+	authJSON(t, imURL, "POST", "/conversations/"+groupID+"/messages", humanToken, map[string]any{"content": "after removal"}, 201)
+	eventually(t, "post-removal group message synced", func() bool {
+		count, err := instance.query("SELECT COUNT(*) FROM trigger_outbox", "adaptor_im")
+		return err == nil && count == "0"
+	})
+	if len(inbox()) != 6 {
+		t.Fatal("removed Agent still received a group message")
+	}
 	authJSON(t, imURL, "POST", "/conversations/"+groupID+"/dissolve", humanToken, nil, 200)
 	eventually(t, "dissolved group subscriptions cleared", func() bool {
 		channels, err := store.ListChannels(t.Context(), groupSource)
@@ -445,13 +464,18 @@ func TestAdaptorEndToEnd(t *testing.T) {
 	message(5)
 	eventually(t, "new IM message executes and Pi output returns to adaptor", func() bool {
 		items := inbox()
-		if len(items) != 6 || items[0].(map[string]any)["state"] != "accepted" || mainSession()["status"] != "idle" {
+		if len(items) != 7 || items[0].(map[string]any)["state"] != "accepted" || mainSession()["status"] != "idle" {
 			return false
 		}
 		events := authJSON(t, clientURL, "GET", "/sessions/"+logicalSession+"/events", "", nil, 200)
 		data, _ := json.Marshal(events)
 		return bytes.Contains(data, []byte("cross-service verified")) && !bytes.Contains(data, []byte("local-test-only"))
 	})
+	// Staying silent (no im send-message call) settles cleanly without adding any Agent message in IM.
+	directMessages := authJSON(t, imURL, "GET", "/conversations/"+source.ConversationID+"/messages", humanToken, nil, 200)["messages"].([]any)
+	if len(directMessages) != 5 {
+		t.Fatalf("silent Agent turn unexpectedly posted to IM: got %d direct messages, want 5", len(directMessages))
+	}
 	modelRequestsMu.Lock()
 	combinedModelPayload := strings.Join(modelRequests, "\n")
 	modelRequestsMu.Unlock()
@@ -460,6 +484,8 @@ func TestAdaptorEndToEnd(t *testing.T) {
 		fmt.Sprintf(`\"conversation\":{\"conversation_id\":\"%s\",\"kind\":\"group\",\"title\":\"Team\"}`, groupID),
 		`\"kind\":\"human\",\"name\":\"Human\"`,
 		fmt.Sprintf(`\"mentioned\":[{\"participant_id\":\"%s\",\"kind\":\"agent\",\"name\":\"Pi Agent\"},{\"participant_id\":\"%s\",\"kind\":\"agent\",\"name\":\"Second\"}]`, agentID, otherID),
+		`\"mentioned\":[]`,
+		`no mention`,
 	} {
 		if !strings.Contains(combinedModelPayload, want) {
 			t.Fatalf("model request missing expected formatted prompt fragment %q", want)

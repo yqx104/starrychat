@@ -2,7 +2,7 @@
 
 独立 Go 触发服务，接收 channel 消息，向订阅该 channel 的 Agent 投递。首版 channel 来源为 [IM](../im/README.md) 的单聊和群聊，后续可接入微信、飞书等来源。
 
-单聊消息投递给发送者之外的 Agent 订阅者；群聊消息投递给被 @ 的 Agent 订阅者，没有 @ 时不投递。真人和 Agent 使用相同规则，Agent 可以 @ 其他 Agent，Trigger 不增加发送者类型、调用链层数或循环触发限制；这些协作约束由后续 skill 管理。
+单聊和群聊消息均投递给发送者之外的全部 Agent 订阅者，不回投给发送者自己（群聊中显式自 @ 也不回投）。`@`、引用、发言人、时间和群信息随消息原样透传作为社交线索；真人和 Agent 使用相同规则，Trigger 不增加发送者类型、调用链层数或循环触发限制。
 
 通过各 harness 的适配入口向目标 Agent 投递任务。内置 [Pi Agent](../../../agents/pi/README.md) 是默认接入对象，未来也可接入外部 Agent；Trigger 不导入 Pi 底层包，不承担模型和工具执行。这条唤起链路与 Agent 使用统一 IM CLI 读写消息相互独立，首版不引入 ACP。
 
@@ -46,7 +46,7 @@ IM 始终使用已有的 `channel_type + conversation_id` 调用，不需要持�
 
 消息事件接收 `channel_type`、`conversation_id`、`message_id`、`message_seq`、`sender_id`、`sender_kind`、`content`、`mentioned_agent_ids`、`quoted_message_id` 和 `created_at`。业务 ID 沿用 IM 的 UUIDv7 字符串；`message_seq` 是 IM 会话内递增序号，不能跨会话比较。IM 提供完整消息，Trigger 保留这些字段，不回查 IM，也不另分配消息 ID 或序号。
 
-消息响应含 `channel_id`（存在订阅时）和 `queued_agent_ids`。群聊中的重复 @ 只生成一条投递记录，未订阅的 @ 对象不投递。没有接收者时返回 `200` 和空的 `queued_agent_ids` 列表。入队按查询时的订阅快照执行，取消订阅不撤销已经入队的投递。
+消息响应含 `channel_id`（存在订阅时）和 `queued_agent_ids`。群聊消息投递给除发送者之外的全部订阅 Agent（无论是否带有 `@`，重复 `@` 或自 `@` 均不会产生重复或回投记录）。没有接收者时返回 `200` 和空的 `queued_agent_ids` 列表。入队按查询时的订阅快照执行，取消订阅不撤销已经入队的投递。
 
 基础参数错误返回 `400 INVALID_REQUEST`。数据库错误返回 `500 INTERNAL_ERROR`，入队事务失败时回滚所有目标记录。
 
@@ -123,7 +123,7 @@ TRIGGER_TEST_CONFIG="$PWD/localdeploy/trigger/config.json" go test -race ./serve
 
 默认测试覆盖健康检查、缺少配置或 `im_base_url` 时启动失败，以及 IM 客户端的 Bearer 传递、续签凭据解析、握手鉴权失败状态码、禁止重定向和请求截止时间。`TRIGGER_TEST_MYSQL=1` 在仓库外创建一次性私有 MySQL 实例，关闭网络监听，通过真实 HTTP 和数据库验证五个接口、批量回滚、并发 UUID 复用、退订、Agent 相互 @、消息字段保存、入队去重、离线入队、写入失败整批回滚和连接池重开后的持久化；结束后关闭并清理该实例。
 
-同一测试开关还运行 `TestAdaptorEndToEnd`：启动真实 IM 和 Node adaptor，通过 IM 接口创建单聊/群聊、添加/移除成员、解散群聊和发送消息，验证订阅同步、群聊 @ 选择、WS 鉴权、重复连接拒绝、SQLite 落盘 ACK、重复投递、三端重启、Trigger 不可用时 IM 仍持久化消息并在重启后补发，以及凭据到期关闭。运行前在仓库根安装 npm 依赖；测试不访问业务库，不发出模型请求。
+同一测试开关还运行 `TestAdaptorEndToEnd`：启动真实 IM 和 Node adaptor，通过 IM 接口创建单聊/群聊、添加/移除成员、解散群聊和发送消息，验证订阅同步、群聊全量投递（无 @、多人 @、Agent 间发言与不回投自己）、WS 鉴权、重复连接拒绝、SQLite 落盘 ACK、重复投递、三端重启、Trigger 不可用时 IM 仍持久化消息并在重启后补发、静默不发信，以及凭据到期关闭。运行前在仓库根安装 npm 依赖；测试不访问业务库，不发出模型请求。
 
 `TestIMTriggerSyncEndToEnd` 在测试进程内组装真实 IM、Trigger、HTTP、MySQL 和 WS，验证 Trigger 不可用时创建 Agent、登记重试及响应丢失后的幂等处理、完整业务接口、停机补发、同步循环重启、远端入队后响应丢失的重试去重、真人和 Agent 消息载荷、退订及解散顺序；`TestIMToTriggerWSLowLatency` 进一步验证 IM → Trigger → WS 两级实时唤醒的端到端低延迟投递。该测试不依赖 Node，也不启动额外的服务二进制。
 

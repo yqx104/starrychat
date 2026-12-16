@@ -47,11 +47,7 @@ export function CreateGroupDialog({
   };
 
   return (
-    <Modal
-      title="创建群聊"
-      subtitle="选择参与协作的 Agent，群聊中通过 @ 触发回复。"
-      onClose={onClose}
-    >
+    <Modal title="创建群聊" onClose={onClose}>
       <form onSubmit={submit}>
         <label className="field-label" htmlFor="group-title">
           群聊名称
