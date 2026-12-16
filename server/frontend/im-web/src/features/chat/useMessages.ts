@@ -28,6 +28,8 @@ export function useMessages(conversationId: string, enabled = true) {
   const readAbort = useRef<AbortController | null>(null);
   const pollNow = useRef<() => void>(() => {});
   const merge = useCallback((items: Message[]) => {
+    // An empty poll page must not hand MessageList a new array and re-render history.
+    if (!items.length) return;
     messagesRef.current = mergeMessages(messagesRef.current, items);
     setMessages(messagesRef.current);
   }, []);

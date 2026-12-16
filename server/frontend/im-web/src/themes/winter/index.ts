@@ -1,32 +1,22 @@
-import { lazy } from 'react';
+import { createEffectLoader, lazyEffect } from '../lazyEffect';
 import type { ThemeDefinition } from '../types';
 import { WinterThemePreview } from './Preview';
 import { resetWinterSnow } from './snowSession';
 import './theme.css';
 
-let composerEffectsPromise: Promise<typeof import('./ComposerEffect')> | null = null;
-let backdropEffectPromise: Promise<typeof import('./BackdropEffect')> | null = null;
+const loadComposerEffects = createEffectLoader(() => import('./ComposerEffect'));
+const loadBackdropEffect = createEffectLoader(() => import('./BackdropEffect'));
 
-function loadComposerEffects() {
-  composerEffectsPromise ??= import('./ComposerEffect');
-  return composerEffectsPromise;
-}
-
-function loadBackdropEffect() {
-  backdropEffectPromise ??= import('./BackdropEffect');
-  return backdropEffectPromise;
-}
-
-const WinterBackdropEffect = lazy(() =>
-  loadBackdropEffect().then((mod) => ({ default: mod.WinterBackdropEffect })),
+const WinterBackdropEffect = lazyEffect(() =>
+  loadBackdropEffect().then((mod) => mod.WinterBackdropEffect),
 );
 
-const WinterComposerStageEffect = lazy(() =>
-  loadComposerEffects().then((mod) => ({ default: mod.WinterComposerStageEffect })),
+const WinterComposerStageEffect = lazyEffect(() =>
+  loadComposerEffects().then((mod) => mod.WinterComposerStageEffect),
 );
 
-const WinterComposerSurfaceEffect = lazy(() =>
-  loadComposerEffects().then((mod) => ({ default: mod.WinterComposerSurfaceEffect })),
+const WinterComposerSurfaceEffect = lazyEffect(() =>
+  loadComposerEffects().then((mod) => mod.WinterComposerSurfaceEffect),
 );
 
 export const winterTheme: ThemeDefinition<'winter'> = {

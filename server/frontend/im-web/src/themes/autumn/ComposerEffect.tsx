@@ -201,6 +201,9 @@ function createAutumnScene(ctx: CanvasRenderingContext2D): ComposerScene {
     interact(box, kind) {
       sharedSimulation.shake(box, kind);
     },
+    busy() {
+      return sharedSimulation.swept.length > 0 || sharedSimulation.dust.length > 0;
+    },
     drawStill(box) {
       for (const r of sharedSimulation.resting) {
         drawLeaf(

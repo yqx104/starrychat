@@ -8,10 +8,14 @@ export interface ComposerScene {
   interact(box: ComposerBox, kind: ComposerInteractionKind): void;
   draw(box: ComposerBox, dt: number): void;
   drawStill(box: ComposerBox): void;
+  /** True while interaction particles (bursts, splashes, waves) are still on screen. */
+  busy?(): boolean;
 }
 
 const FRAME_MS = 1000 / 60;
 const ACTIVE_MS = 900;
+/** Upper bound for the 60 fps tail; the longest interaction particle lives ~1.4 s. */
+const SETTLE_MS = 2000;
 
 export function useComposerCanvas(
   { ref, composerBoxRef }: ComposerEffectProps,
@@ -49,8 +53,13 @@ export function useComposerCanvas(
     const render = (now: number) => {
       if (!box) return;
       frame = window.requestAnimationFrame(render);
-      // Draw ambient particles at 30 fps and bursts at 60 fps. Physics uses elapsed time.
-      const interval = now - lastInteraction < ACTIVE_MS ? FRAME_MS : 2 * FRAME_MS;
+      // Draw ambient particles at 30 fps. After an interaction keep 60 fps until its
+      // particles settle (bounded, so ambient drifts never keep the canvas at 60 fps).
+      // Physics uses elapsed time, and geometry comes from the cached resize measurement.
+      const sinceInteraction = now - lastInteraction;
+      const lively =
+        sinceInteraction < ACTIVE_MS || (sinceInteraction < SETTLE_MS && scene.busy?.() === true);
+      const interval = lively ? FRAME_MS : 2 * FRAME_MS;
       const elapsed = lastDraw === null ? null : now - lastDraw;
       if (elapsed !== null && elapsed < interval - 1) return;
       const dt = elapsed === null ? 1 : Math.min(2.2, elapsed / FRAME_MS);
@@ -72,7 +81,6 @@ export function useComposerCanvas(
     const sync = () => {
       window.cancelAnimationFrame(frame);
       lastDraw = null;
-      const previous = box;
       box = null;
       if (document.visibilityState === 'hidden') return;
       const rect = canvas.getBoundingClientRect();
@@ -96,7 +104,6 @@ export function useComposerCanvas(
         scene.drawStill(box);
         return;
       }
-      if (previous && previous.top - box.top > 12) interact.current?.('type');
       frame = window.requestAnimationFrame(render);
     };
 

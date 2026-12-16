@@ -318,6 +318,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  /* Reserve the selected badge height so descriptions stay put while switching. */
+  min-height: 24px;
 }
 
 .skin-card-title {

@@ -1,9 +1,28 @@
+// Intl.DateTimeFormat construction is expensive; reuse one instance per pattern.
+const timeFormatter = new Intl.DateTimeFormat('zh-CN', {
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+});
+const monthDayFormatter = new Intl.DateTimeFormat('zh-CN', {
+  month: 'long',
+  day: 'numeric',
+  weekday: 'short',
+});
+const fullDateFormatter = new Intl.DateTimeFormat('zh-CN', {
+  year: 'numeric',
+  month: 'long',
+  day: 'numeric',
+});
+const weekdayFormatter = new Intl.DateTimeFormat('zh-CN', { weekday: 'short' });
+const shortDateFormatter = new Intl.DateTimeFormat('zh-CN', {
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
 export function formatTime(timestamp: number): string {
-  return new Intl.DateTimeFormat('zh-CN', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  }).format(new Date(timestamp));
+  return timeFormatter.format(new Date(timestamp));
 }
 
 export function formatDate(timestamp: number): string {
@@ -15,17 +34,9 @@ export function formatDate(timestamp: number): string {
   if (diffDays === 0) return '今天';
   if (diffDays === 1) return '昨天';
   if (date.getFullYear() === now.getFullYear()) {
-    return new Intl.DateTimeFormat('zh-CN', {
-      month: 'long',
-      day: 'numeric',
-      weekday: 'short',
-    }).format(date);
+    return monthDayFormatter.format(date);
   }
-  return new Intl.DateTimeFormat('zh-CN', {
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-  }).format(date);
+  return fullDateFormatter.format(date);
 }
 
 export function formatRelativeTimestamp(timestamp: number): string {
@@ -37,7 +48,7 @@ export function formatRelativeTimestamp(timestamp: number): string {
   if (diffDays === 0) return formatTime(timestamp);
   if (diffDays === 1) return '昨天';
   if (diffDays > 1 && diffDays < 7) {
-    return new Intl.DateTimeFormat('zh-CN', { weekday: 'short' }).format(date);
+    return weekdayFormatter.format(date);
   }
   if (date.getFullYear() === now.getFullYear()) {
     return `${date.getMonth() + 1}/${date.getDate()}`;
@@ -46,10 +57,5 @@ export function formatRelativeTimestamp(timestamp: number): string {
 }
 
 export function formatShortDate(timestamp: number): string {
-  const date = new Date(timestamp);
-  return new Intl.DateTimeFormat('zh-CN', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(date);
+  return shortDateFormatter.format(new Date(timestamp));
 }

@@ -273,6 +273,11 @@
   background: rgba(255, 255, 255, 0.74);
 }
 
+[data-theme="spring"] .conversation-row.is-selected,
+[data-theme="spring"] .conversation-row.is-selected:hover {
+  background: var(--bg-active-gradient);
+}
+
 [data-theme="spring"] .directory-profile {
   background: rgba(255, 250, 252, 0.78);
   backdrop-filter: blur(10px);

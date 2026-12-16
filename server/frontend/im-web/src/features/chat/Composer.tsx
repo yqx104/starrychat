@@ -1,5 +1,4 @@
 import {
-  Suspense,
   useCallback,
   useEffect,
   useImperativeHandle,
@@ -15,6 +14,7 @@ import type { Message, Participant } from '../../api/types';
 import { Avatar } from '../../components/Avatar';
 import { Icon } from '../../components/Icon';
 import { Notice } from '../../components/Notice';
+import { EffectBoundary } from '../../themes/lazyEffect';
 import { useTheme } from '../../themes/ThemeContext';
 import type { ComposerEffectHandle, ComposerInteractionKind } from '../../themes/types';
 import {
@@ -344,15 +344,15 @@ export function Composer({
       {error && <Notice text={error} compact />}
       <div className="composer-stage">
         {ComposerStageEffect && (
-          <Suspense fallback={null}>
+          <EffectBoundary key={theme.id}>
             <ComposerStageEffect ref={composerEffectRef} composerBoxRef={composerBoxRef} />
-          </Suspense>
+          </EffectBoundary>
         )}
         <div ref={composerBoxRef} className="composer">
           {ComposerSurfaceEffect && (
-            <Suspense fallback={null}>
+            <EffectBoundary key={theme.id}>
               <ComposerSurfaceEffect />
-            </Suspense>
+            </EffectBoundary>
           )}
           {quote && (
             <div className="quote-draft">

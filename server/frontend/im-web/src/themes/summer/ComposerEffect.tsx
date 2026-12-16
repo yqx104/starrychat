@@ -127,6 +127,13 @@ function createSummerScene(ctx: CanvasRenderingContext2D): ComposerScene {
     interact(box, kind) {
       sharedSimulation.disturb(box, kind);
     },
+    busy() {
+      return (
+        sharedSimulation.waves.length > 0 ||
+        sharedSimulation.sparkles.length > 0 ||
+        sharedSimulation.fireflies.some((f) => f.mode === 'scatter' || f.excitement > 0)
+      );
+    },
     drawStill() {
       for (let i = 0; i < Math.min(6, sharedSimulation.fireflies.length); i++) {
         const f = sharedSimulation.fireflies[i];

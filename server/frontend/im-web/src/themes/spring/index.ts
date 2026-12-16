@@ -1,32 +1,22 @@
-import { lazy } from 'react';
+import { createEffectLoader, lazyEffect } from '../lazyEffect';
 import type { ThemeDefinition } from '../types';
 import { SpringThemePreview } from './Preview';
 import { resetSpringPetals } from './petalSession';
 import './theme.css';
 
-let composerEffectsPromise: Promise<typeof import('./ComposerEffect')> | null = null;
-let backdropEffectPromise: Promise<typeof import('./BackdropEffect')> | null = null;
+const loadComposerEffects = createEffectLoader(() => import('./ComposerEffect'));
+const loadBackdropEffect = createEffectLoader(() => import('./BackdropEffect'));
 
-function loadComposerEffects() {
-  composerEffectsPromise ??= import('./ComposerEffect');
-  return composerEffectsPromise;
-}
-
-function loadBackdropEffect() {
-  backdropEffectPromise ??= import('./BackdropEffect');
-  return backdropEffectPromise;
-}
-
-const SpringBackdropEffect = lazy(() =>
-  loadBackdropEffect().then((mod) => ({ default: mod.SpringBackdropEffect })),
+const SpringBackdropEffect = lazyEffect(() =>
+  loadBackdropEffect().then((mod) => mod.SpringBackdropEffect),
 );
 
-const SpringComposerStageEffect = lazy(() =>
-  loadComposerEffects().then((mod) => ({ default: mod.SpringComposerStageEffect })),
+const SpringComposerStageEffect = lazyEffect(() =>
+  loadComposerEffects().then((mod) => mod.SpringComposerStageEffect),
 );
 
-const SpringComposerSurfaceEffect = lazy(() =>
-  loadComposerEffects().then((mod) => ({ default: mod.SpringComposerSurfaceEffect })),
+const SpringComposerSurfaceEffect = lazyEffect(() =>
+  loadComposerEffects().then((mod) => mod.SpringComposerSurfaceEffect),
 );
 
 export const springTheme: ThemeDefinition<'spring'> = {

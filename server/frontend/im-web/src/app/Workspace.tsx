@@ -101,6 +101,31 @@ export function Workspace({
     }
   }, [active]);
 
+  const settingsOpener = useRef<HTMLElement | null>(null);
+  const restoreFocus = useRef(false);
+  const openSettings = useCallback(() => {
+    settingsOpener.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setSettingsOpen(true);
+  }, []);
+  const closeSettings = useCallback(() => {
+    restoreFocus.current = true;
+    setSettingsOpen(false);
+  }, []);
+
+  // Return keyboard focus to the control that opened Settings once the workspace is visible.
+  useEffect(() => {
+    if (settingsOpen || !restoreFocus.current) return;
+    restoreFocus.current = false;
+    const opener = settingsOpener.current;
+    settingsOpener.current = null;
+    const target =
+      opener?.isConnected && opener !== document.body
+        ? opener
+        : document.querySelector<HTMLElement>('.profile-settings');
+    target?.focus();
+  }, [settingsOpen]);
+
   useEffect(() => {
     if (
       selectedId &&
@@ -271,64 +296,62 @@ export function Workspace({
           演示预览 · 以下为示例数据，不连接真实业务
         </div>
       )}
-      {settingsOpen ? (
-        <SettingsView user={user} onBack={() => setSettingsOpen(false)} />
-      ) : (
-        <div className="workspace-layout">
-          <Sidebar
-            user={user}
-            onLogout={onLogout}
-            onOpenSettings={() => setSettingsOpen(true)}
-            section={section}
-            setSection={(next) => {
-              setSection(next);
-              setMobileChat(false);
-            }}
-            conversations={conversations}
-            participants={participants}
-            membersByConversation={membersByConversation}
-            latestMessageByConversation={latestMessageByConversation}
-            draftPreviewByConversation={draftPreviewByConversation}
-            selectedId={selectedId}
-            onSelect={select}
-            onCreate={() => setCreating(true)}
-            onManageAgents={() => setManagingAgents(true)}
-            onOpenDirect={openDirect}
-            busyAgent={busyAgent}
-            contactError={contactError}
-            onOpenGroup={(conversation) => void changeVisibility(conversation, false)}
-            onHide={(conversation) => void changeVisibility(conversation, true)}
-            busyConversation={busyConversation}
-            conversationError={conversationError}
-          />
-          <div className="workspace-content">
-            {selected ? (
-              <ChatView
-                key={selected.conversation_id}
-                draftStore={draftStore.current}
-                active={active}
-                currentUser={user}
-                conversation={selected}
-                participants={participants}
-                onConversationChange={updateDetails}
-                onMembersLoaded={membersLoaded}
-                onLatestMessage={latestMessageLoaded}
-                onDraftPreview={draftPreviewChanged}
-                onOpenDirect={(agent) => void openDirect(agent)}
-                onBack={() => setMobileChat(false)}
-              />
-            ) : (
-              <main className="chat-placeholder">
-                <span className="placeholder-emblem" aria-hidden="true">
-                  <Icon name="chat" />
-                </span>
-                <h2>选择一个会话</h2>
-                <p>从左侧选择历史对话，或在通讯录中点击任意 Agent 发起单聊。</p>
-              </main>
-            )}
-          </div>
+      {settingsOpen && <SettingsView user={user} onBack={closeSettings} />}
+      {/* Kept mounted behind Settings so history, scroll, search, drafts and sends survive. */}
+      <div className="workspace-layout" hidden={settingsOpen} inert={settingsOpen}>
+        <Sidebar
+          user={user}
+          onLogout={onLogout}
+          onOpenSettings={openSettings}
+          section={section}
+          setSection={(next) => {
+            setSection(next);
+            setMobileChat(false);
+          }}
+          conversations={conversations}
+          participants={participants}
+          membersByConversation={membersByConversation}
+          latestMessageByConversation={latestMessageByConversation}
+          draftPreviewByConversation={draftPreviewByConversation}
+          selectedId={selectedId}
+          onSelect={select}
+          onCreate={() => setCreating(true)}
+          onManageAgents={() => setManagingAgents(true)}
+          onOpenDirect={openDirect}
+          busyAgent={busyAgent}
+          contactError={contactError}
+          onOpenGroup={(conversation) => void changeVisibility(conversation, false)}
+          onHide={(conversation) => void changeVisibility(conversation, true)}
+          busyConversation={busyConversation}
+          conversationError={conversationError}
+        />
+        <div className="workspace-content">
+          {selected ? (
+            <ChatView
+              key={selected.conversation_id}
+              draftStore={draftStore.current}
+              active={active}
+              currentUser={user}
+              conversation={selected}
+              participants={participants}
+              onConversationChange={updateDetails}
+              onMembersLoaded={membersLoaded}
+              onLatestMessage={latestMessageLoaded}
+              onDraftPreview={draftPreviewChanged}
+              onOpenDirect={(agent) => void openDirect(agent)}
+              onBack={() => setMobileChat(false)}
+            />
+          ) : (
+            <main className="chat-placeholder">
+              <span className="placeholder-emblem" aria-hidden="true">
+                <Icon name="chat" />
+              </span>
+              <h2>选择一个会话</h2>
+              <p>从左侧选择历史对话，或在通讯录中点击任意 Agent 发起单聊。</p>
+            </main>
+          )}
         </div>
-      )}
+      </div>
 
       {managingAgents && user.kind === 'human' && (
         <AgentManager

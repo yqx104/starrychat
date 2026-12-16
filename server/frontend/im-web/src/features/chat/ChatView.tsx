@@ -7,8 +7,14 @@ import { Notice } from '../../components/Notice';
 import { conversationName } from '../conversations/labels';
 import { Composer, type ComposerHandle, type SavedChatDraft } from './Composer';
 import { MembersPanel } from './MembersPanel';
+import type { Draft } from './mentions';
 import { MessageList } from './MessageList';
 import { useMessages } from './useMessages';
+
+/** The workspace stays mounted but hidden behind Settings or re-authentication. */
+function isHidden(element: Element | null) {
+  return !!element?.closest('[hidden]');
+}
 
 export function ChatView({
   active,
@@ -48,11 +54,17 @@ export function ChatView({
   const detailsToggle = useRef<HTMLButtonElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const composerRef = useRef<ComposerHandle>(null);
+  const rootRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     if (!showDetails) return;
     const keydown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.isComposing || document.querySelector('[role="dialog"]'))
+      if (
+        event.key !== 'Escape' ||
+        event.isComposing ||
+        isHidden(rootRef.current) ||
+        document.querySelector('[role="dialog"]')
+      )
         return;
       setShowDetails(false);
       detailsToggle.current?.focus();
@@ -74,7 +86,12 @@ export function ChatView({
     if (!searchOpen) return;
     searchInputRef.current?.focus();
     const keydown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.isComposing || document.querySelector('[role="dialog"]'))
+      if (
+        event.key !== 'Escape' ||
+        event.isComposing ||
+        isHidden(rootRef.current) ||
+        document.querySelector('[role="dialog"]')
+      )
         return;
       setSearchOpen(false);
       setSearchQuery('');
@@ -174,15 +191,42 @@ export function ChatView({
     window.setTimeout(() => setSyncSpinning(false), 600);
   };
 
-  const handleQuickMention = (agent: Participant) => {
-    if (dissolved) return;
-    composerRef.current?.insertMention(agent);
-  };
+  const handleQuickMention = useCallback(
+    (agent: Participant) => {
+      if (dissolved) return;
+      composerRef.current?.insertMention(agent);
+    },
+    [dissolved],
+  );
+
+  const conversationId = conversation.conversation_id;
+  // The sidebar only previews drafts of other conversations, so keystrokes just update
+  // the store; the preview is published once when this conversation is left. This keeps
+  // typing from re-rendering Workspace and the whole conversation list.
+  const latestDraftText = useRef<string | null>(null);
+  const saveDraft = useCallback(
+    (draft: Draft) => {
+      draftStore.set(conversationId, { draft, quote });
+      latestDraftText.current = draft.text;
+    },
+    [draftStore, conversationId, quote],
+  );
+  const publishPreview = useRef(onDraftPreview);
+  useEffect(() => {
+    publishPreview.current = onDraftPreview;
+  }, [onDraftPreview]);
+  useEffect(
+    () => () => {
+      if (latestDraftText.current !== null)
+        publishPreview.current?.(conversationId, latestDraftText.current);
+    },
+    [conversationId],
+  );
 
   const avatarStack = currentMembers.slice(0, 4);
 
   return (
-    <main className="chat-area" aria-label="聊天窗口">
+    <main ref={rootRef} className="chat-area" aria-label="聊天窗口">
       <div className="chat-main">
         <header className="chat-header">
           <button
@@ -434,10 +478,7 @@ export function ChatView({
             quote={quote}
             setQuote={setQuote}
             savedDraft={draftStore.get(conversation.conversation_id)?.draft}
-            onDraftChange={(draft) => {
-              draftStore.set(conversation.conversation_id, { draft, quote });
-              onDraftPreview?.(conversation.conversation_id, draft.text);
-            }}
+            onDraftChange={saveDraft}
             onSent={(message) => {
               state.addMessage([message]);
               setLastSentId(message.message_id);

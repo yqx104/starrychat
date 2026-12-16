@@ -185,6 +185,9 @@ function createWinterScene(ctx: CanvasRenderingContext2D): ComposerScene | null 
     interact(box, kind) {
       sharedSimulation.shake(box, kind);
     },
+    busy() {
+      return sharedSimulation.splashes.length > 0;
+    },
     drawStill(box) {
       drawSnowPile(ctx, box);
     },

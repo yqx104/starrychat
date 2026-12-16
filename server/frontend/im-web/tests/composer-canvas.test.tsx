@@ -9,7 +9,13 @@ afterEach(() => {
 });
 
 function mountCanvas() {
-  const scene = { resize: vi.fn(), draw: vi.fn(), drawStill: vi.fn(), interact: vi.fn() };
+  const scene = {
+    resize: vi.fn(),
+    draw: vi.fn(),
+    drawStill: vi.fn(),
+    interact: vi.fn(),
+    busy: vi.fn(() => false),
+  };
   const createScene = (): ComposerScene => scene;
   const ref = createRef<ComposerEffectHandle>();
   function Stage() {
@@ -101,6 +107,33 @@ it('uses cached geometry for ambient frames and accelerates on interaction', () 
     { left: 10, top: 124, width: 320, height: 96 },
     'send',
   );
+});
+
+it('keeps 60 fps until interaction particles settle, bounded so idle drift stays at 30 fps', () => {
+  const { scene, tick, ref } = mountCanvas();
+  const now = performance.now();
+  tick(now);
+  ref.current?.onInteraction?.('send');
+  expect(scene.draw).toHaveBeenCalledTimes(1);
+
+  // Past the fixed active window, a busy scene still draws every 60 fps frame.
+  scene.busy.mockReturnValue(true);
+  tick(now + 1200);
+  tick(now + 1200 + 1000 / 60);
+  expect(scene.draw).toHaveBeenCalledTimes(3);
+
+  // Once settled, ambient particles fall back to 30 fps.
+  scene.busy.mockReturnValue(false);
+  tick(now + 1200 + 2000 / 60);
+  expect(scene.draw).toHaveBeenCalledTimes(3);
+  tick(now + 1200 + 3000 / 60);
+  expect(scene.draw).toHaveBeenCalledTimes(4);
+
+  // Ambient bursts long after the interaction never pin the canvas at 60 fps.
+  scene.busy.mockReturnValue(true);
+  tick(now + 3000);
+  tick(now + 3000 + 1000 / 60);
+  expect(scene.draw).toHaveBeenCalledTimes(5);
 });
 
 it('pauses for hidden editors or reduced motion and cleans up on unmount', () => {

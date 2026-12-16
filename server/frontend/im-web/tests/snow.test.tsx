@@ -304,8 +304,10 @@ describe('theme architecture and winter snow composer effect', () => {
     expect(footer).toBeTruthy();
     await user.click(within(footer).getByRole('button', { name: '设置' }));
 
-    // Entire workspace is replaced by full-screen Settings
-    expect(document.querySelector('.workspace-layout')).toBeNull();
+    // Full-screen Settings covers the workspace, which stays mounted but hidden
+    const layout = document.querySelector<HTMLElement>('.workspace-layout');
+    expect(layout?.hidden).toBe(true);
+    expect(layout?.hasAttribute('inert')).toBe(true);
     expect(document.querySelector('.settings-screen')).toBeTruthy();
 
     const settingsNav = screen.getByRole('navigation', { name: '设置菜单' });
@@ -375,7 +377,7 @@ describe('theme architecture and winter snow composer effect', () => {
     // Return to workspace and verify draft + Winter theme are active
     await user.click(screen.getByRole('button', { name: '返回对话' }));
     expect(document.querySelector('.settings-screen')).toBeNull();
-    expect(document.querySelector('.workspace-layout')).toBeTruthy();
+    expect(document.querySelector<HTMLElement>('.workspace-layout')?.hidden).toBe(false);
 
     const restoredInput = await screen.findByRole('textbox', { name: '消息内容' });
     expect((restoredInput as HTMLTextAreaElement).value).toBe('草稿保留测试');

@@ -206,6 +206,9 @@ function createSpringScene(ctx: CanvasRenderingContext2D): ComposerScene {
     interact(box, kind) {
       sharedSimulation.shake(box, kind);
     },
+    busy() {
+      return sharedSimulation.bursts.length > 0 || sharedSimulation.motes.length > 0;
+    },
     drawStill(box) {
       drawPerched(box.left, box.top);
     },

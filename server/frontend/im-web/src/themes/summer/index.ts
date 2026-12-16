@@ -1,32 +1,22 @@
-import { lazy } from 'react';
+import { createEffectLoader, lazyEffect } from '../lazyEffect';
 import type { ThemeDefinition } from '../types';
 import { SummerThemePreview } from './Preview';
 import { resetSummerFireflies } from './fireflySession';
 import './theme.css';
 
-let composerEffectsPromise: Promise<typeof import('./ComposerEffect')> | null = null;
-let backdropEffectPromise: Promise<typeof import('./BackdropEffect')> | null = null;
+const loadComposerEffects = createEffectLoader(() => import('./ComposerEffect'));
+const loadBackdropEffect = createEffectLoader(() => import('./BackdropEffect'));
 
-function loadComposerEffects() {
-  composerEffectsPromise ??= import('./ComposerEffect');
-  return composerEffectsPromise;
-}
-
-function loadBackdropEffect() {
-  backdropEffectPromise ??= import('./BackdropEffect');
-  return backdropEffectPromise;
-}
-
-const SummerBackdropEffect = lazy(() =>
-  loadBackdropEffect().then((mod) => ({ default: mod.SummerBackdropEffect })),
+const SummerBackdropEffect = lazyEffect(() =>
+  loadBackdropEffect().then((mod) => mod.SummerBackdropEffect),
 );
 
-const SummerComposerStageEffect = lazy(() =>
-  loadComposerEffects().then((mod) => ({ default: mod.SummerComposerStageEffect })),
+const SummerComposerStageEffect = lazyEffect(() =>
+  loadComposerEffects().then((mod) => mod.SummerComposerStageEffect),
 );
 
-const SummerComposerSurfaceEffect = lazy(() =>
-  loadComposerEffects().then((mod) => ({ default: mod.SummerComposerSurfaceEffect })),
+const SummerComposerSurfaceEffect = lazyEffect(() =>
+  loadComposerEffects().then((mod) => mod.SummerComposerSurfaceEffect),
 );
 
 export const summerTheme: ThemeDefinition<'summer'> = {

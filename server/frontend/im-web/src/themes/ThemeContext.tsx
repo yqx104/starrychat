@@ -1,6 +1,5 @@
 import {
   createContext,
-  Suspense,
   useCallback,
   useContext,
   useLayoutEffect,
@@ -8,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { EffectBoundary } from './lazyEffect';
 import {
   applyThemeToDocument,
   DEFAULT_THEME_ID,
@@ -86,9 +86,9 @@ export function ThemeProvider({
   return (
     <ThemeContext.Provider value={value}>
       {BackdropEffect && (
-        <Suspense fallback={null}>
+        <EffectBoundary key={theme.id}>
           <BackdropEffect />
-        </Suspense>
+        </EffectBoundary>
       )}
       {children}
     </ThemeContext.Provider>

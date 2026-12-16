@@ -1,32 +1,22 @@
-import { lazy } from 'react';
+import { createEffectLoader, lazyEffect } from '../lazyEffect';
 import type { ThemeDefinition } from '../types';
 import { AutumnThemePreview } from './Preview';
 import { resetAutumnLeaves } from './leafSession';
 import './theme.css';
 
-let composerEffectsPromise: Promise<typeof import('./ComposerEffect')> | null = null;
-let backdropEffectPromise: Promise<typeof import('./BackdropEffect')> | null = null;
+const loadComposerEffects = createEffectLoader(() => import('./ComposerEffect'));
+const loadBackdropEffect = createEffectLoader(() => import('./BackdropEffect'));
 
-function loadComposerEffects() {
-  composerEffectsPromise ??= import('./ComposerEffect');
-  return composerEffectsPromise;
-}
-
-function loadBackdropEffect() {
-  backdropEffectPromise ??= import('./BackdropEffect');
-  return backdropEffectPromise;
-}
-
-const AutumnBackdropEffect = lazy(() =>
-  loadBackdropEffect().then((mod) => ({ default: mod.AutumnBackdropEffect })),
+const AutumnBackdropEffect = lazyEffect(() =>
+  loadBackdropEffect().then((mod) => mod.AutumnBackdropEffect),
 );
 
-const AutumnComposerStageEffect = lazy(() =>
-  loadComposerEffects().then((mod) => ({ default: mod.AutumnComposerStageEffect })),
+const AutumnComposerStageEffect = lazyEffect(() =>
+  loadComposerEffects().then((mod) => mod.AutumnComposerStageEffect),
 );
 
-const AutumnComposerSurfaceEffect = lazy(() =>
-  loadComposerEffects().then((mod) => ({ default: mod.AutumnComposerSurfaceEffect })),
+const AutumnComposerSurfaceEffect = lazyEffect(() =>
+  loadComposerEffects().then((mod) => mod.AutumnComposerSurfaceEffect),
 );
 
 export const autumnTheme: ThemeDefinition<'autumn'> = {

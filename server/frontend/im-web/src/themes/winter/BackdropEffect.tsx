@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { prefersReducedMotion } from '../seasons/sharedBackdrop';
 import snowfieldCabinUrl from './snowfield-cabin.webp';
 
 const ASSET_WIDTH = 1416;
@@ -421,7 +422,7 @@ export function WinterBackdropEffect() {
     };
 
     const handlePointerDown = (event: MouseEvent) => {
-      if (event.button !== 0) return;
+      if (event.button !== 0 || prefersReducedMotion()) return;
       if (!shouldTriggerSnowfieldClick(event.target)) return;
       const vw = window.innerWidth;
       const vh = window.innerHeight;

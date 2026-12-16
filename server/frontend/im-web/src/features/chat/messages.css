@@ -954,6 +954,11 @@
   box-shadow: var(--composer-focus-shadow);
 }
 
+/* Lift the editor and its mention list above seasonal particle canvases (z-index: 5). */
+.composer:has(.mention-menu--open) {
+  z-index: 6;
+}
+
 .quote-draft {
   position: relative;
   z-index: 1;

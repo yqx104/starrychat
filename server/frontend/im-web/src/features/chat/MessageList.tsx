@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Message, Participant } from '../../api/types';
 import { Avatar } from '../../components/Avatar';
 import { Icon } from '../../components/Icon';
@@ -8,7 +8,8 @@ import { CopyButton, MessageBody, RichMessageText } from './MessageBody';
 
 const GROUP_WINDOW_MS = 5 * 60 * 1000;
 
-export function MessageList({
+// Memoized so composer keystrokes and draft previews do not re-render every message.
+export const MessageList = memo(function MessageList({
   currentUser,
   messages,
   participants,
@@ -61,6 +62,26 @@ export function MessageList({
   }, []);
 
   useEffect(() => () => clearTimeout(highlightTimer.current), []);
+
+  // Hiding the workspace (Settings, re-authentication, mobile list view) drops the
+  // scroll box. Restore the reading position, or stay pinned to the newest message.
+  const savedScrollTop = useRef(0);
+  useEffect(() => {
+    const element = scroll.current;
+    if (!element || typeof ResizeObserver === 'undefined') return;
+    let wasHidden = false;
+    const observer = new ResizeObserver(() => {
+      if (!element.clientHeight) {
+        wasHidden = true;
+        return;
+      }
+      if (!wasHidden) return;
+      wasHidden = false;
+      element.scrollTop = nearBottom.current ? element.scrollHeight : savedScrollTop.current;
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
 
   const scrollToExistingMessage = useCallback(
     (messageId: string) => {
@@ -150,6 +171,7 @@ export function MessageList({
         aria-label="消息记录"
         onScroll={(event) => {
           const element = event.currentTarget;
+          savedScrollTop.current = element.scrollTop;
           const isNear = element.scrollHeight - element.scrollTop - element.clientHeight < 100;
           nearBottom.current = isNear;
           setAwayFromBottom(!isNear);
@@ -340,4 +362,4 @@ export function MessageList({
       )}
     </div>
   );
-}
+});
