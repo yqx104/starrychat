@@ -1,22 +1,507 @@
-/* Summer Theme — Preview Placeholder (Theme tokens & effects reserved for implementation) */
-.skin-preview--summer {
-  background:
-    radial-gradient(180px 95px at 78% 16%, rgba(88, 204, 232, 0.14), transparent 72%),
-    radial-gradient(170px 90px at 24% 86%, rgba(110, 228, 198, 0.1), transparent 75%), #06090c;
+/* Summer Theme (Option B) — Luminous Midsummer Blue-Hour Cove & Firefly Composer */
+[data-theme="summer"] {
+  color-scheme: dark;
+
+  /* Surface Hierarchy (Translucent Blue-Hour Ocean & Mist Glass — never pitch black) */
+  --bg-rail: #0d1d2d;
+  --bg-sidebar: #102233;
+  --bg-canvas: #102233;
+  --bg-surface: #152b40;
+  --bg-surface-raised: #1a354e;
+  --bg-surface-elevated: #1e3d59;
+  --bg-surface-hover: #244766;
+  --bg-hover: rgba(127, 219, 240, 0.08);
+  --bg-active: rgba(127, 219, 240, 0.14);
+  --bg-glass: rgba(16, 36, 54, 0.86);
+  --bg-header-glass: rgba(14, 31, 47, 0.88);
+  --bg-footer-bar: rgba(12, 27, 42, 0.62);
+  --bg-inset: rgba(11, 24, 38, 0.64);
+  --bg-tooltip: #1c3a54;
+  --bg-backdrop: rgba(7, 17, 28, 0.72);
+  --bg-backdrop-soft: rgba(7, 17, 28, 0.56);
+
+  /* Surface Gradients & Ambient Glows */
+  --bg-banner: linear-gradient(90deg, #102437 0%, #173751 50%, #102437 100%);
+  --bg-surface-gradient: linear-gradient(180deg, #19344c 0%, #13283c 100%);
+  --bg-modal-gradient: linear-gradient(180deg, #1c3a54 0%, #142b40 100%);
+  --bg-active-gradient: linear-gradient(
+    180deg,
+    rgba(30, 64, 92, 0.92) 0%,
+    rgba(22, 48, 70, 0.9) 100%
+  );
+  --bg-selected-card: linear-gradient(180deg, #1b3852 0%, #152d43 100%);
+  --bg-emblem: linear-gradient(180deg, #1d3c57 0%, #13283b 100%);
+  --bg-ambient-glow: rgba(127, 219, 240, 0.065);
+  --bg-ambient-glow-strong: rgba(156, 239, 224, 0.09);
+  --bg-auth-glow: rgba(127, 219, 240, 0.1);
+  --bg-auth-dots: rgba(127, 219, 240, 0.08);
+
+  /* Interactive Controls & Feedback */
+  --bg-control: rgba(127, 219, 240, 0.06);
+  --bg-control-hover: rgba(127, 219, 240, 0.1);
+  --bg-control-active: rgba(127, 219, 240, 0.16);
+  --bg-disabled: #1b3246;
+  --text-disabled: #65869e;
+  --bg-send-disabled: rgba(127, 219, 240, 0.12);
+  --bg-checkbox: #112437;
+  --scrollbar-thumb: rgba(146, 220, 242, 0.24);
+  --skeleton-base: rgba(127, 219, 240, 0.06);
+  --skeleton-shine: rgba(127, 219, 240, 0.13);
+
+  /* Text Tokens (WCAG AAA/AA+ on blue-hour cerulean surfaces) */
+  --text-strong: #ffffff;
+  --text-primary: #eef7fc;
+  --text-secondary: #a8c7dc;
+  --text-muted: #7c9fb6;
+
+  /* Borders, Hairlines & Focus Rings */
+  --line-subtle: rgba(146, 220, 242, 0.11);
+  --border-default: rgba(146, 220, 242, 0.16);
+  --border-elevated: rgba(146, 220, 242, 0.2);
+  --border-strong: rgba(146, 220, 242, 0.28);
+  --border-focus: rgba(127, 219, 240, 0.5);
+  --border-selected: rgba(127, 219, 240, 0.62);
+  --ring-focus: rgba(127, 219, 240, 0.14);
+  --ring-selected: rgba(127, 219, 240, 0.24);
+  --outline-focus: rgba(127, 219, 240, 0.56);
+  --highlight-top: inset 0 1px 0 rgba(206, 244, 255, 0.12);
+  --highlight-top-strong: inset 0 1px 0 rgba(206, 244, 255, 0.18);
+
+  /* Primary Accent (Crisp Moonlit Sea Cyan — 10.2:1 contrast with #071e2c) */
+  --accent: #7fdbf0;
+  --accent-hover: #9ce5f5;
+  --accent-fg: #071e2c;
+  --accent-soft: rgba(127, 219, 240, 0.12);
+  --accent-soft-strong: rgba(127, 219, 240, 0.2);
+  --accent-text: #9ae4f5;
+  --accent-border: rgba(127, 219, 240, 0.36);
+  --spinner-track: rgba(127, 219, 240, 0.2);
+  --spinner-track-on-accent: rgba(7, 30, 44, 0.26);
+
+  /* Secondary / Firefly Glow Accent (Mentions, Quotes, Links, Highlights) */
+  --warm-accent: #e6f598;
+  --warm-soft: rgba(230, 245, 152, 0.13);
+  --warm-soft-strong: rgba(230, 245, 152, 0.22);
+  --warm-border: rgba(230, 245, 152, 0.3);
+  --warm-border-strong: rgba(230, 245, 152, 0.48);
+  --warm-text: #eaf6ad;
+  --warm-text-hover: #f6fccf;
+  --selection-bg: rgba(127, 219, 240, 0.3);
+  --selection-fg: #ffffff;
+  --search-hit-bg: rgba(230, 245, 152, 0.28);
+  --search-hit-fg: #fbffe4;
+
+  /* Semantic Status */
+  --danger: #f07d7d;
+  --danger-soft: rgba(240, 125, 125, 0.14);
+  --danger-bg: rgba(226, 92, 92, 0.22);
+  --danger-bg-hover: rgba(226, 92, 92, 0.34);
+  --danger-border: rgba(240, 125, 125, 0.32);
+  --danger-border-hover: rgba(240, 125, 125, 0.52);
+  --danger-text: #ffbab8;
+  --danger-text-hover: #ffffff;
+  --success: #86e6c4;
+  --warning-text: #f3d58e;
+
+  /* Chat Messages, Code & Composer */
+  --bubble-bg: rgba(20, 42, 62, 0.88);
+  --bubble-border: rgba(138, 212, 238, 0.16);
+  --bubble-shadow: inset 0 1px 0 rgba(206, 244, 255, 0.08), 0 3px 14px rgba(5, 16, 28, 0.3);
+  --bubble-own-bg: linear-gradient(160deg, rgba(29, 64, 92, 0.92) 0%, rgba(22, 49, 72, 0.92) 100%);
+  --bubble-own-border: rgba(138, 218, 242, 0.24);
+  --bubble-own-text: var(--text-primary);
+  --bubble-own-shadow: inset 0 1px 0 rgba(212, 246, 255, 0.14), 0 4px 18px rgba(5, 16, 28, 0.38);
+  --action-pill-bg: #1c3a54;
+  --action-pill-border: rgba(146, 220, 242, 0.22);
+  --action-pill-text: #cfe6f4;
+  --code-inline-bg: rgba(127, 219, 240, 0.11);
+  --code-inline-border: rgba(127, 219, 240, 0.16);
+  --code-text: #e2f3fc;
+  --code-block-bg: #0b1826;
+  --code-toolbar-bg: rgba(127, 219, 240, 0.06);
+  --table-head-bg: rgba(127, 219, 240, 0.08);
+  --table-stripe-bg: rgba(127, 219, 240, 0.03);
+  --quote-bg: rgba(127, 219, 240, 0.07);
+  --quote-hover-bg: rgba(230, 245, 152, 0.12);
+  --quote-draft-bg: rgba(230, 245, 152, 0.09);
+  --composer-bg: linear-gradient(180deg, rgba(20, 43, 64, 0.88) 0%, rgba(16, 35, 53, 0.92) 100%);
+  --composer-focus-bg: linear-gradient(
+    180deg,
+    rgba(23, 49, 73, 0.92) 0%,
+    rgba(18, 39, 59, 0.95) 100%
+  );
+  --composer-focus-border: rgba(146, 224, 246, 0.42);
+  --composer-shadow: inset 0 1px 0 rgba(206, 244, 255, 0.12), 0 12px 32px rgba(4, 14, 26, 0.44);
+  --composer-focus-shadow:
+    inset 0 1px 0 rgba(206, 244, 255, 0.16), 0 0 0 3px rgba(127, 219, 240, 0.12),
+    0 16px 40px rgba(4, 14, 26, 0.56);
+
+  /* Brand Mark & Avatars */
+  --brand-bg: linear-gradient(145deg, #245778 0%, #112c42 100%);
+  --brand-border: rgba(146, 224, 246, 0.24);
+  --brand-shadow: inset 0 1px 0 rgba(212, 246, 255, 0.2), 0 6px 20px rgba(4, 14, 26, 0.48);
+  --avatar-highlight: inset 0 1px 0 rgba(212, 246, 255, 0.18);
+  --avatar-graphite-bg: linear-gradient(145deg, #244662 0%, #152d42 100%);
+  --avatar-graphite-fg: #e2f2fc;
+  --avatar-graphite-border: rgba(146, 220, 242, 0.22);
+  --avatar-champagne-bg: linear-gradient(145deg, #34412e 0%, #1e281d 100%);
+  --avatar-champagne-fg: #eaf6ad;
+  --avatar-champagne-border: rgba(230, 245, 152, 0.26);
+  --avatar-jade-bg: linear-gradient(145deg, #1a4749 0%, #102c2f 100%);
+  --avatar-jade-fg: #a6f2e2;
+  --avatar-jade-border: rgba(156, 239, 224, 0.26);
+  --avatar-bronze-bg: linear-gradient(145deg, #3c342a 0%, #24201b 100%);
+  --avatar-bronze-fg: #f3cfa4;
+  --avatar-bronze-border: rgba(243, 207, 164, 0.24);
+  --avatar-burgundy-bg: linear-gradient(145deg, #382a42 0%, #22192a 100%);
+  --avatar-burgundy-fg: #e2c2f2;
+  --avatar-burgundy-border: rgba(226, 194, 242, 0.24);
+  --avatar-ash-bg: linear-gradient(145deg, #213c52 0%, #142738 100%);
+  --avatar-ash-fg: #cbe4f4;
+  --avatar-ash-border: rgba(146, 220, 242, 0.18);
+  --avatar-group-bg: linear-gradient(145deg, #1f425e 0%, #132b40 100%);
+  --avatar-group-fg: #d6eefb;
+  --avatar-group-border: rgba(146, 220, 242, 0.22);
+
+  /* Shadows */
+  --shadow-sm: 0 4px 14px rgba(4, 14, 26, 0.36);
+  --shadow-md: 0 14px 36px rgba(4, 14, 26, 0.48);
+  --shadow-lg: 0 28px 72px rgba(4, 14, 26, 0.68);
+  --shadow-active-item: inset 0 1px 0 rgba(206, 244, 255, 0.12), 0 2px 10px rgba(4, 14, 26, 0.28);
+  --shadow-card: inset 0 1px 0 rgba(206, 244, 255, 0.08), 0 8px 24px rgba(4, 14, 26, 0.32);
+  --shadow-card-selected:
+    inset 0 1px 0 rgba(206, 244, 255, 0.16), 0 0 0 1px var(--ring-selected),
+    0 14px 36px rgba(4, 14, 26, 0.48);
+  --shadow-primary-btn: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 2px 12px rgba(4, 14, 26, 0.38);
+  --shadow-primary-btn-hover:
+    inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 4px 18px rgba(127, 219, 240, 0.22);
+  --shadow-drawer: -16px 0 48px rgba(4, 14, 26, 0.62);
 }
 
-.skin-preview--summer .skin-mock-bubble--right {
-  background: rgba(96, 202, 228, 0.14);
-  border-color: rgba(118, 216, 240, 0.22);
+/* Full-Viewport Blue-Hour Twilight Cove Backdrop */
+.summer-backdrop {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  overflow: hidden;
+  background: linear-gradient(180deg, #0d1d2d 0%, #102232 58%, #12283d 100%);
+}
+
+.summer-backdrop-art {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  background-repeat: no-repeat;
+  background-position: left bottom;
+  background-size: 100% 100%;
+  opacity: 0.74;
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    rgba(0, 0, 0, 0.68) 18%,
+    rgba(0, 0, 0, 0.95) 36%,
+    #000 54%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    rgba(0, 0, 0, 0.68) 18%,
+    rgba(0, 0, 0, 0.95) 36%,
+    #000 54%
+  );
+}
+
+.summer-backdrop-placeholder-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.summer-backdrop-fx {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 2;
+}
+
+[data-theme="summer"] body {
+  background: #102233;
+}
+
+[data-theme="summer"] .workspace {
+  position: relative;
+  z-index: 1;
+  background: transparent;
+}
+
+[data-theme="summer"] .workspace-content,
+[data-theme="summer"] .chat-area,
+[data-theme="summer"] .chat-placeholder {
+  background: transparent;
+}
+
+[data-theme="summer"] .navigation {
+  background: transparent;
+  border-right-color: rgba(146, 220, 242, 0.12);
+}
+
+[data-theme="summer"] .app-rail {
+  background: linear-gradient(
+    180deg,
+    rgba(12, 27, 42, 0.92) 0%,
+    rgba(14, 32, 49, 0.56) 50%,
+    rgba(16, 36, 54, 0.22) 100%
+  );
+  border-right-color: rgba(146, 220, 242, 0.09);
+}
+
+[data-theme="summer"] .directory-panel {
+  background: linear-gradient(
+    180deg,
+    rgba(15, 33, 50, 0.9) 0%,
+    rgba(16, 36, 54, 0.54) 50%,
+    rgba(16, 36, 54, 0.22) 100%
+  );
+}
+
+[data-theme="summer"] .directory-profile {
+  background: rgba(12, 29, 45, 0.52);
+  backdrop-filter: blur(8px);
+  border-top-color: rgba(146, 220, 242, 0.13);
+}
+
+[data-theme="summer"] .detail-panel {
+  background: linear-gradient(180deg, rgba(16, 35, 53, 0.92) 0%, rgba(16, 36, 54, 0.8) 100%);
+  backdrop-filter: blur(12px);
+}
+
+[data-theme="summer"] .message-bubble {
+  backdrop-filter: blur(10px);
+}
+
+[data-theme="summer"] .date-divider span {
+  background: rgba(14, 33, 50, 0.78);
+  backdrop-filter: blur(6px);
+}
+
+[data-theme="summer"] .settings-screen,
+[data-theme="summer"] .auth-screen,
+[data-theme="summer"] .connection-screen {
+  position: relative;
+  z-index: 3;
+}
+
+/* Shimmering Blue-Hour Composer */
+[data-theme="summer"] .composer {
+  border-color: rgba(132, 218, 242, 0.28);
+  border-radius: 20px;
+  background:
+    radial-gradient(ellipse 220px 115px at 100% 0%, rgba(127, 219, 240, 0.1), transparent),
+    radial-gradient(ellipse 170px 95px at 0% 100%, rgba(230, 245, 152, 0.06), transparent),
+    linear-gradient(180deg, rgba(20, 43, 64, 0.88), rgba(16, 35, 53, 0.92));
+  backdrop-filter: blur(12px);
+  box-shadow:
+    inset 0 1px 0 rgba(212, 246, 255, 0.16),
+    inset 0 0 0 1px rgba(138, 218, 242, 0.08),
+    0 0 0 1px rgba(8, 20, 34, 0.65),
+    0 12px 32px rgba(4, 14, 26, 0.44);
+}
+
+[data-theme="summer"] .composer:focus-within {
+  border-color: rgba(146, 224, 246, 0.44);
+}
+
+.composer-summer-surface {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 0;
+  background-repeat: repeat;
+  background-size: 240px 160px;
+  box-shadow: inset 0 0 14px rgba(127, 219, 240, 0.14);
+  opacity: 0.95;
+  -webkit-mask-image:
+    radial-gradient(
+      ellipse 210px 120px at 100% 0%,
+      #000 8%,
+      rgba(0, 0, 0, 0.7) 32%,
+      transparent 82%
+    ),
+    radial-gradient(
+      ellipse 160px 102px at 0% 100%,
+      #000 5%,
+      rgba(0, 0, 0, 0.56) 28%,
+      transparent 78%
+    );
+  mask-image:
+    radial-gradient(
+      ellipse 210px 120px at 100% 0%,
+      #000 8%,
+      rgba(0, 0, 0, 0.7) 32%,
+      transparent 82%
+    ),
+    radial-gradient(
+      ellipse 160px 102px at 0% 100%,
+      #000 5%,
+      rgba(0, 0, 0, 0.56) 28%,
+      transparent 78%
+    );
+}
+
+.chat-summer-canvas {
+  position: absolute;
+  left: -18px;
+  right: -18px;
+  bottom: 0;
+  width: calc(100% + 36px);
+  height: calc(100% + 124px);
+  pointer-events: none;
+  z-index: 5;
+}
+
+@media (max-width: 760px) {
+  [data-theme="summer"] .composer {
+    border-radius: 14px;
+  }
+
+  [data-theme="summer"] .app-rail {
+    background: rgba(13, 29, 45, 0.86);
+    backdrop-filter: blur(10px);
+  }
+
+  .chat-summer-canvas {
+    left: -10px;
+    right: -10px;
+    width: calc(100% + 20px);
+  }
+}
+
+/* Settings Card Miniature Preview */
+.skin-preview--summer {
+  background: linear-gradient(180deg, #0d1d2d 0%, #122a40 46%, #1c4c6d 82%, #194563 100%);
+}
+
+.skin-summer-cove {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  height: 66px;
+  pointer-events: none;
+}
+
+.skin-summer-fireflies {
+  position: absolute;
+  inset: 12px 16px 46px;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.skin-firefly {
+  position: absolute;
+  border-radius: 50%;
+  background: #f4fcc8;
+  box-shadow:
+    0 0 6px rgba(230, 245, 152, 0.88),
+    0 0 12px rgba(127, 219, 240, 0.45);
+  animation: skin-preview-firefly 3.8s ease-in-out infinite;
+}
+
+.skin-firefly--1 {
+  left: 16%;
+  top: 24%;
+  width: 3.5px;
+  height: 3.5px;
+  animation-delay: -0.2s;
+}
+
+.skin-firefly--2 {
+  left: 38%;
+  top: 46%;
+  width: 3px;
+  height: 3px;
+  background: #b8f6ec;
+  animation-delay: -1.4s;
+}
+
+.skin-firefly--3 {
+  left: 58%;
+  top: 18%;
+  width: 4px;
+  height: 4px;
+  animation-delay: -2.3s;
+}
+
+.skin-firefly--4 {
+  left: 74%;
+  top: 40%;
+  width: 3px;
+  height: 3px;
+  animation-delay: -0.9s;
+}
+
+.skin-firefly--5 {
+  left: 86%;
+  top: 26%;
+  width: 3.5px;
+  height: 3.5px;
+  background: #b8f6ec;
+  animation-delay: -2.9s;
+}
+
+@keyframes skin-preview-firefly {
+  0%,
+  100% {
+    transform: translate(0, 0) scale(0.85);
+    opacity: 0.32;
+  }
+  50% {
+    transform: translate(5px, -6px) scale(1.15);
+    opacity: 0.96;
+  }
 }
 
 .skin-mock-composer--summer {
-  border-color: rgba(116, 214, 238, 0.22);
+  position: relative;
+  z-index: 1;
+  background: linear-gradient(180deg, rgba(20, 43, 64, 0.9) 0%, rgba(16, 35, 53, 0.94) 100%);
+  border-color: rgba(132, 218, 242, 0.3);
   box-shadow:
-    inset 0 0 12px rgba(104, 210, 236, 0.09),
-    0 6px 18px rgba(0, 0, 0, 0.42);
+    inset 0 0 14px rgba(127, 219, 240, 0.14),
+    0 6px 18px rgba(4, 14, 26, 0.42);
 }
 
 .skin-mock-composer--summer .skin-mock-send {
-  background: #aee6f4;
+  background: #7fdbf0;
+}
+
+.skin-mock-firefly-perch {
+  position: absolute;
+  bottom: calc(100% - 1px);
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #f4fcc8;
+  box-shadow: 0 0 7px rgba(230, 245, 152, 0.9);
+}
+
+.skin-mock-firefly-perch--1 {
+  left: 26%;
+}
+
+.skin-mock-firefly-perch--2 {
+  left: 72%;
+  background: #b8f6ec;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skin-firefly {
+    animation: none;
+    opacity: 0.8;
+  }
 }

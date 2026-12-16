@@ -73,12 +73,19 @@ describe('theme architecture and winter snow composer effect', () => {
     window.localStorage.setItem(THEME_STORAGE_KEY, 'non-existent-theme');
     expect(readThemePreference()).toBe('winter');
 
-    // Reserved unimplemented themes must not activate prematurely
+    // Implemented seasonal themes restore cleanly
     window.localStorage.setItem(THEME_STORAGE_KEY, 'spring');
-    expect(readThemePreference()).toBe('winter');
+    expect(readThemePreference()).toBe('spring');
+
+    window.localStorage.setItem(THEME_STORAGE_KEY, 'summer');
+    expect(readThemePreference()).toBe('summer');
 
     window.localStorage.removeItem(LEGACY_SKIN_STORAGE_KEY);
     window.localStorage.setItem(THEME_STORAGE_KEY, 'autumn');
+    expect(readThemePreference()).toBe('autumn');
+
+    // Unknown theme still falls back cleanly to dark
+    window.localStorage.setItem(THEME_STORAGE_KEY, 'unknown-season');
     expect(readThemePreference()).toBe('dark');
 
     // Implemented light theme restores cleanly
@@ -272,7 +279,7 @@ describe('theme architecture and winter snow composer effect', () => {
     await waitFor(() => expect(onInteraction).toHaveBeenCalledWith('send'));
   });
 
-  it('renders two peer theme rows in Settings (默认主题: 明/暗, 四季主题: 春/夏/秋/冬), disables reserved slots, and switches active themes', async () => {
+  it('renders two peer theme rows in Settings (默认主题: 明/暗, 四季主题: 春/夏/秋/冬) and switches active themes', async () => {
     vi.spyOn(api, 'me').mockResolvedValue(people[0]);
     vi.spyOn(api, 'participants').mockResolvedValue(people);
     vi.spyOn(api, 'conversations').mockResolvedValue([direct]);
@@ -325,16 +332,17 @@ describe('theme architecture and winter snow composer effect', () => {
       '冬日',
     ]);
 
-    // Reserved themes are disabled and marked 即将推出
-    for (const reservedName of ['春日', '夏日', '秋日']) {
-      const reservedCard = screen.getByRole('radio', { name: reservedName });
-      expect((reservedCard as HTMLButtonElement).disabled).toBe(true);
-      expect(reservedCard.getAttribute('aria-checked')).toBe('false');
-      expect(within(reservedCard).getByText('即将推出')).toBeTruthy();
+    // All seasonal themes are enabled and selectable
+    for (const seasonName of ['春日', '夏日', '秋日', '冬日']) {
+      const seasonCard = screen.getByRole('radio', { name: seasonName });
+      expect((seasonCard as HTMLButtonElement).disabled).toBe(false);
+      expect(seasonCard.getAttribute('aria-checked')).toBe('false');
+      expect(within(seasonCard).queryByText('即将推出')).toBeNull();
     }
 
     const lightRadio = screen.getByRole('radio', { name: '明亮' });
     const darkRadio = screen.getByRole('radio', { name: '暗色' });
+    const springRadio = screen.getByRole('radio', { name: '春日' });
     const winterRadio = screen.getByRole('radio', { name: '冬日' });
     expect((lightRadio as HTMLButtonElement).disabled).toBe(false);
     expect(lightRadio.getAttribute('aria-checked')).toBe('false');
@@ -349,14 +357,17 @@ describe('theme architecture and winter snow composer effect', () => {
     expect(document.documentElement.style.colorScheme).toBe('light');
     expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe('light');
 
-    // Clicking a reserved theme keeps current selection unchanged
-    await user.click(screen.getByRole('radio', { name: '春日' }));
-    expect(document.documentElement.dataset.theme).toBe('light');
+    // Switch to 春日 (light seasonal theme)
+    await user.click(springRadio);
+    expect(springRadio.getAttribute('aria-checked')).toBe('true');
+    expect(document.documentElement.dataset.theme).toBe('spring');
+    expect(document.documentElement.style.colorScheme).toBe('light');
+    expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe('spring');
 
     // Choose 冬日
     await user.click(winterRadio);
     expect(winterRadio.getAttribute('aria-checked')).toBe('true');
-    expect(lightRadio.getAttribute('aria-checked')).toBe('false');
+    expect(springRadio.getAttribute('aria-checked')).toBe('false');
     expect(document.documentElement.dataset.theme).toBe('winter');
     expect(document.documentElement.style.colorScheme).toBe('dark');
     expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe('winter');
